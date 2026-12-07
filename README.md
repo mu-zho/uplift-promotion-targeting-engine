@@ -66,15 +66,27 @@ A centralized configuration ([`configs/config.yaml`](configs/config.yaml)) and s
 
 ## Key Engineering Decisions
 
-- **Full 13.98M RCT Audit & Non-Compliance Discipline ([`src/data/validate.py`](src/data/validate.py)):** DuckDB streams the `311.42 MB` `.csv.gz` archive into a `127.81 MB` typed ZSTD Parquet without exceeding `4 GB` RAM. Full-population checks confirm `13,979,592` rows, `0` nulls, exact `85.00% / 15.00%` assignment (`SRM p = 0.9989`), `0` control-arm exposure violations, `3.60%` treated RTB compliance (`428,212` exposed), `+11.52 bps` Conversion ITT ATE (`+3.20 pp` Wald LATE), and `+1.03 pp` Visit ITT ATE (`+28.70 pp` Wald LATE).
-- **Strict ITT Anti-Leakage & Split Isolation ([`src/features/build_dataset.py`](src/features/build_dataset.py), [`tests/test_anti_leakage.py`](tests/test_anti_leakage.py)):** Model training uses strictly pre-treatment covariates `f0..f11`. Post-treatment `exposure`, `visit`, `conversion`, `treatment`, `row_id`, and `split_id` are structurally blocked via `assert_clean_feature_matrix`. Deterministic stratified sampling guarantees exact `85/15` ratios and zero `row_id` overlap across Train (`3,000,000`), Val (`1,000,000`), and full unseen Holdout (`2,796,419`).
-- **Calibrated Meta-Learner Selection, Counterfactual TreeSHAP & Policy Tree Distillation ([`src/models/train_uplift.py`](src/models/train_uplift.py), [`src/models/policy_optimizer.py`](src/models/policy_optimizer.py)):** Benchmarks 6 LightGBM estimators (`Propensity Baseline`, `S`, `T`, `X`, `Cross-Fitted 2-Fold DR`, and `Orthogonal R-Learner`) using Validation ATE scale calibration (`scale = 1.3052`, gated by Validation profit lift) and Qini gating. True counterfactual CATE TreeSHAP (`SHAP(X, T=1) - SHAP(X, T=0)` across `20k` rows) identifies `f2` (`31.86%`), `f0` (`21.43%`), and `f8` (`17.29%`) as primary uplift drivers. Distilling Base Case profit into a depth-4 `DecisionTreeRegressor` yields 8 auditable CRM rules delivering `$100,226` Holdout profit (`63.2%` ROI).
-- **Balanced 3-Layer Governance & Evidently RTB Selection-Bias Proof ([`src/monitoring/governance_audit.py`](src/monitoring/governance_audit.py)):** All 12 covariates pass `|SMD| < 0.05` (`max = 0.0488`) with Logistic Propensity `AUC = 0.5081` (`P05-P95: 0.843-0.865`), confirming positivity. On equal `100,000` vs `100,000` sample strata, Evidently AI finds **0/12** drifted features between `Train` and `Holdout` (`0.00%`, max Wasserstein `0.0087`), whereas comparing `Exposed Treated (T=1, exposure=1)` against `Unexposed Treated (T=1, exposure=0)` triggers **12/12** drifted features (`100.00%`, `f3 Wasserstein = 2.48`), proving that conditioning on ad exposure introduces severe RTB auction selection bias.
+### 1. Full 13.98M RCT Audit & Non-Compliance Discipline
+
+DuckDB streams the `311.42 MB` `.csv.gz` archive into a `127.81 MB` typed ZSTD Parquet without exceeding `4 GB` RAM ([`src/data/validate.py`](src/data/validate.py)). Full-population checks confirm `13,979,592` rows, `0` nulls, exact `85.00% / 15.00%` assignment (`SRM p = 0.9989`), `0` control-arm exposure violations, `3.60%` treated RTB compliance (`428,212` exposed), `+11.52 bps` Conversion ITT ATE (`+3.20 pp` Wald LATE), and `+1.03 pp` Visit ITT ATE (`+28.70 pp` Wald LATE).
+
+### 2. Strict ITT Anti-Leakage & Split Isolation
+
+Model training uses strictly pre-treatment covariates `f0..f11` ([`src/features/build_dataset.py`](src/features/build_dataset.py), [`tests/test_anti_leakage.py`](tests/test_anti_leakage.py)). Post-treatment `exposure`, `visit`, `conversion`, `treatment`, `row_id`, and `split_id` are structurally blocked via `assert_clean_feature_matrix`. Deterministic stratified sampling guarantees exact `85/15` ratios and zero `row_id` overlap across Train (`3,000,000`), Val (`1,000,000`), and full unseen Holdout (`2,796,419`).
+
+### 3. Calibrated Meta-Learner Selection, Counterfactual TreeSHAP & Policy Tree Distillation
+
+Benchmarks 6 LightGBM estimators (`Propensity Baseline`, `S`, `T`, `X`, `Cross-Fitted 2-Fold DR`, and `Orthogonal R-Learner`) using Validation ATE scale calibration (`scale = 1.3052`, gated by Validation profit lift) and Qini gating ([`src/models/train_uplift.py`](src/models/train_uplift.py), [`src/models/policy_optimizer.py`](src/models/policy_optimizer.py)). True counterfactual CATE TreeSHAP (`SHAP(X, T=1) - SHAP(X, T=0)` across `20k` rows) identifies `f2` (`31.86%`), `f0` (`21.43%`), and `f8` (`17.29%`) as primary uplift drivers. Distilling Base Case profit into a depth-4 `DecisionTreeRegressor` yields 8 auditable CRM rules delivering `$100,226` Holdout profit (`63.2%` ROI).
 
 <p>
   <img src="reports/figures/shap_cate_drivers.png" width="49%" alt="Top TreeSHAP Drivers of Treatment Uplift" />
   <img src="reports/figures/persuasion_quadrants.png" width="49%" alt="4-Quadrant Persuasion Economics" />
 </p>
+
+### 4. Balanced 3-Layer Governance & Evidently RTB Selection-Bias Proof
+
+All 12 covariates pass `|SMD| < 0.05` (`max = 0.0488`) with Logistic Propensity `AUC = 0.5081` (`P05-P95: 0.843-0.865`), confirming positivity ([`src/monitoring/governance_audit.py`](src/monitoring/governance_audit.py)). On equal `100,000` vs `100,000` sample strata, Evidently AI finds **0/12** drifted features between `Train` and `Holdout` (`0.00%`, max Wasserstein `0.0087`), whereas comparing `Exposed Treated (T=1, exposure=1)` against `Unexposed Treated (T=1, exposure=0)` triggers **12/12** drifted features (`100.00%`, `f3 Wasserstein = 2.48`), proving that conditioning on ad exposure introduces severe RTB auction selection bias.
+
 <p>
   <img src="reports/figures/rct_covariate_balance.png" width="49%" alt="Full 13.98M RCT Covariate Balance" />
   <img src="reports/figures/evidently_selection_drift.png" width="49%" alt="Evidently RTB Selection Bias vs Split Stability" />
