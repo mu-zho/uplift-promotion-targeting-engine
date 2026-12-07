@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import importlib
 import sys
 from pathlib import Path
 from typing import Any
@@ -15,12 +16,15 @@ ROOT_DIR = Path(__file__).resolve().parent.parent
 if str(ROOT_DIR) not in sys.path:
     sys.path.insert(0, str(ROOT_DIR))
 
-from src.models.policy_optimizer import (  # noqa: E402
-    classify_persuasion_quadrants,
-    compute_expected_promo_profit,
-    evaluate_policy_on_bins,
-    evaluate_propensity_on_bins,
-)
+import src.models.policy_optimizer as _policy_opt  # noqa: E402
+
+if not hasattr(_policy_opt, "evaluate_policy_on_bins") or not hasattr(_policy_opt, "evaluate_propensity_on_bins"):
+    _policy_opt = importlib.reload(_policy_opt)
+
+classify_persuasion_quadrants = _policy_opt.classify_persuasion_quadrants
+compute_expected_promo_profit = _policy_opt.compute_expected_promo_profit
+evaluate_policy_on_bins = _policy_opt.evaluate_policy_on_bins
+evaluate_propensity_on_bins = _policy_opt.evaluate_propensity_on_bins
 from src.utils.config import load_json_file  # noqa: E402
 
 st.set_page_config(
@@ -36,7 +40,7 @@ FEATURE_COLS = [f"f{i}" for i in range(12)]
 
 
 @st.cache_data(show_spinner=False)
-def load_dashboard_data() -> dict[str, Any]:
+def load_dashboard_data(_mtime: float) -> dict[str, Any]:
     """Load compact precomputed dashboard artifacts and JSON metrics."""
     return {
         "metrics": load_json_file(METRICS_PATH),
@@ -55,7 +59,7 @@ def load_dashboard_data() -> dict[str, Any]:
 
 
 @st.cache_resource(show_spinner=False)
-def load_inference_bundle() -> dict[str, Any]:
+def load_inference_bundle(_mtime: float) -> dict[str, Any]:
     """Load serialized winning CATE model, outcome estimators, and Policy Tree."""
     return joblib.load(APP_DATA_DIR / "uplift_bundle.joblib")
 
@@ -410,7 +414,7 @@ def _render_simulator_tab(data: dict[str, Any]) -> None:
     bins_df = data["holdout_bins"]
     prop_bins_df = data["prop_bins"]
     profiles_df = data["profiles"]
-    bundle = load_inference_bundle()
+    bundle = load_inference_bundle((APP_DATA_DIR / "uplift_bundle.joblib").stat().st_mtime)
     prop_e = float(bundle.get("propensity_e_holdout", 0.85))
     mu0_cutoff = float(bundle["mu0_p75_cutoff"])
 
@@ -753,7 +757,7 @@ def _render_governance_tab(data: dict[str, Any]) -> None:
 
 def main() -> None:
     """Render the 4-tab Streamlit simulator."""
-    data = load_dashboard_data()
+    data = load_dashboard_data(METRICS_PATH.stat().st_mtime)
     _render_header(data["metrics"])
 
     t_exec, t_diag, t_sim, t_gov = st.tabs(
