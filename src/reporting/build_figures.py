@@ -1,4 +1,4 @@
-"""Generate 4 crisp 300-DPI GitHub Light analytical PNG figures from metrics_summary.json."""
+"""Generate 6 crisp 300-DPI GitHub Light single-panel PNG figures from metrics_summary.json."""
 
 from __future__ import annotations
 
@@ -34,7 +34,7 @@ def _apply_github_light_style(ax: plt.Axes) -> None:
 
 
 def build_all_figures() -> list[str]:
-    """Render all 4 static PNG figures into reports/figures/."""
+    """Render all 6 single-panel PNG figures into reports/figures/."""
     cfg = load_config()
     metrics = load_metrics_summary()
     app_dir = resolve_path(cfg["paths"]["app_data_dir"])
@@ -49,7 +49,7 @@ def build_all_figures() -> list[str]:
     saved_paths: list[str] = []
 
     # 1. Holdout IPW Qini Curves
-    fig, ax = plt.subplots(figsize=(8.2, 4.8), dpi=300, facecolor=BG_WHITE)
+    fig, ax = plt.subplots(figsize=(8.0, 4.7), dpi=300, facecolor=BG_WHITE)
     _apply_github_light_style(ax)
     conv_q = qini_df[qini_df["target"] == "conversion"]
     hold_bench = metrics["modeling"]["holdout_benchmark"]
@@ -85,7 +85,7 @@ def build_all_figures() -> list[str]:
 
     ax.set_title(
         "Holdout IPW Qini Curves: Incremental Conversions per 1,000 Users",
-        fontsize=12.5,
+        fontsize=12.0,
         fontweight="bold",
         color=TEXT_PRIMARY,
         loc="left",
@@ -100,8 +100,8 @@ def build_all_figures() -> list[str]:
     plt.close(fig)
     saved_paths.append(str(p1))
 
-    # 2. Policy Net Incremental Profit & Wasted Spend on Sure Things
-    fig, ax = plt.subplots(figsize=(8.2, 4.8), dpi=300, facecolor=BG_WHITE)
+    # 2. Policy Net Incremental Profit Comparison
+    fig, ax = plt.subplots(figsize=(8.0, 4.7), dpi=300, facecolor=BG_WHITE)
     _apply_github_light_style(ax)
     policies = metrics["optimization"]["holdout_policies"]
     order_names = [
@@ -141,14 +141,16 @@ def build_all_figures() -> list[str]:
             fontweight="bold",
             color=TEXT_PRIMARY,
         )
-    ax.set_ylim(min(p - e for p, e in zip(profits, errors, strict=True)) - 22.0, max(p + e for p, e in zip(profits, errors, strict=True)) + 22.0)
-
+    ax.set_ylim(
+        min(p - e for p, e in zip(profits, errors, strict=True)) - 22.0,
+        max(p + e for p, e in zip(profits, errors, strict=True)) + 22.0,
+    )
     ax.set_xticks(x_pos)
     ax.set_xticklabels(labels, fontsize=9.2, color=TEXT_PRIMARY)
     ax.set_ylabel("Holdout Realized IPW Net Profit ($ Thousands)", fontsize=10, color=TEXT_MUTED)
     ax.set_title(
         "Holdout Policy Comparison: Net Incremental Profit (with 95% CI)",
-        fontsize=12.5,
+        fontsize=12.0,
         fontweight="bold",
         color=TEXT_PRIMARY,
         loc="left",
@@ -160,102 +162,101 @@ def build_all_figures() -> list[str]:
     plt.close(fig)
     saved_paths.append(str(p2))
 
-    # 3. TreeSHAP CATE Drivers + 4-Quadrant Persuasion Breakdown
-    fig, (ax1, ax2) = plt.subplots(1, 2, figsize=(11.4, 4.7), dpi=300, facecolor=BG_WHITE)
-    _apply_github_light_style(ax1)
-    _apply_github_light_style(ax2)
-
+    # 3. Single-Panel TreeSHAP CATE Drivers
+    fig, ax = plt.subplots(figsize=(7.6, 4.6), dpi=300, facecolor=BG_WHITE)
+    _apply_github_light_style(ax)
     top_shap = shap_df.head(8).iloc[::-1]
-    ax1.barh(top_shap["feature"], top_shap["share_pct"], color=ACCENT_BLUE, height=0.62)
+    ax.barh(top_shap["feature"], top_shap["share_pct"], color=ACCENT_BLUE, height=0.62)
     for i, (_, row) in enumerate(top_shap.iterrows()):
-        ax1.text(row["share_pct"] + 0.5, i, f"{row['share_pct']:.1f}%", va="center", fontsize=8.8, color=TEXT_PRIMARY)
-    ax1.set_xlim(0, float(top_shap["share_pct"].max()) * 1.18)
-    ax1.set_xlabel("Share of Mean |SHAP| on CATE (%)", fontsize=9.5, color=TEXT_MUTED)
-    ax1.set_title("Top TreeSHAP Drivers of Treatment Uplift", fontsize=11.5, fontweight="bold", color=TEXT_PRIMARY, loc="left", pad=10)
-    ax1.grid(axis="x", color=GRID_GRAY, linestyle="--", linewidth=0.6, alpha=0.6)
-    ax1.grid(axis="y", visible=False)
+        ax.text(row["share_pct"] + 0.6, i, f"{row['share_pct']:.1f}%", va="center", fontsize=9.2, fontweight="bold", color=TEXT_PRIMARY)
+    ax.set_xlim(0, float(top_shap["share_pct"].max()) * 1.18)
+    ax.set_xlabel("Share of Mean |SHAP| on CATE (%)", fontsize=10, color=TEXT_MUTED)
+    ax.set_title("Top TreeSHAP Drivers of Treatment Uplift", fontsize=12.0, fontweight="bold", color=TEXT_PRIMARY, loc="left", pad=12)
+    ax.grid(axis="x", color=GRID_GRAY, linestyle="--", linewidth=0.6, alpha=0.6)
+    ax.grid(axis="y", visible=False)
+    p3 = fig_dir / "shap_cate_drivers.png"
+    fig.tight_layout()
+    fig.savefig(p3, dpi=300)
+    plt.close(fig)
+    saved_paths.append(str(p3))
 
+    # 4. Single-Panel 4-Quadrant Persuasion Economics
+    fig, ax = plt.subplots(figsize=(7.6, 4.6), dpi=300, facecolor=BG_WHITE)
+    _apply_github_light_style(ax)
     quad_rows = metrics["optimization"]["quadrant_breakdown"]
     q_names = [q["quadrant"] for q in quad_rows]
     q_profits = [q["if_targeted_ipw_profit_usd"] / 1000.0 for q in quad_rows]
     q_shares = [q["audience_share_pct"] for q in quad_rows]
     q_colors = [ACCENT_GREEN, ACCENT_ORANGE, NEUTRAL_GRAY, ACCENT_RED]
     yq = np.arange(len(q_names))
-    ax2.barh(yq, q_profits, color=q_colors, height=0.55)
-    ax2.axvline(0.0, color=TEXT_PRIMARY, linewidth=0.9)
+    ax.barh(yq, q_profits, color=q_colors, height=0.54)
+    ax.axvline(0.0, color=TEXT_PRIMARY, linewidth=0.9)
     for i, (prof, sh) in enumerate(zip(q_profits, q_shares, strict=True)):
         prof_str = f"${prof:,.1f}k" if prof >= 0 else f"-${abs(prof):,.1f}k"
-        if prof >= 0:
-            ax2.text(
-                prof + 3.0,
-                i,
-                f"{prof_str} ({sh:.1f}% pop)",
-                va="center",
-                ha="left",
-                fontsize=8.6,
-                fontweight="bold",
-                color=TEXT_PRIMARY,
-            )
-        else:
-            ax2.text(
-                3.0,
-                i,
-                f"{prof_str} ({sh:.1f}% pop)",
-                va="center",
-                ha="left",
-                fontsize=8.6,
-                fontweight="bold",
-                color=TEXT_PRIMARY,
-            )
-    ax2.set_yticks(yq)
-    ax2.set_yticklabels(q_names, fontsize=9.5, color=TEXT_PRIMARY)
-    ax2.set_xlim(min(q_profits) - 22.0, max(q_profits) + 95.0)
-    ax2.set_xlabel("Holdout IPW Net Profit If Targeted ($ Thousands)", fontsize=9.5, color=TEXT_MUTED)
-    ax2.set_title("4-Quadrant Persuasion Economics", fontsize=11.5, fontweight="bold", color=TEXT_PRIMARY, loc="left", pad=10)
-    ax2.grid(axis="x", color=GRID_GRAY, linestyle="--", linewidth=0.6, alpha=0.6)
-    ax2.grid(axis="y", visible=False)
-
-    p3 = fig_dir / "shap_cate_and_quadrants.png"
-    fig.tight_layout()
-    fig.savefig(p3, dpi=300)
-    plt.close(fig)
-    saved_paths.append(str(p3))
-
-    # 4. RCT Covariate Balance |SMD| + Evidently RTB Selection Bias Drift
-    fig, (ax1, ax2) = plt.subplots(1, 2, figsize=(11.4, 4.7), dpi=300, facecolor=BG_WHITE)
-    _apply_github_light_style(ax1)
-    _apply_github_light_style(ax2)
-
-    cov_sorted = cov_df.sort_values("abs_smd", ascending=True)
-    ax1.barh(cov_sorted["feature"], cov_sorted["abs_smd"], color=ACCENT_GREEN, height=0.62)
-    ax1.axvline(0.05, color=ACCENT_RED, linestyle="--", linewidth=1.4, label="0.05 Balance Threshold")
-    ax1.set_xlim(0, max(0.06, float(cov_sorted["abs_smd"].max()) * 1.25))
-    ax1.set_xlabel("Absolute Standardized Mean Difference |SMD|", fontsize=9.5, color=TEXT_MUTED)
-    ax1.set_title("Full 13.98M RCT Covariate Balance (T=1 vs T=0)", fontsize=11.5, fontweight="bold", color=TEXT_PRIMARY, loc="left", pad=10)
-    ax1.legend(frameon=True, facecolor=BG_WHITE, edgecolor=GRID_GRAY, fontsize=8.5, loc="lower right")
-    ax1.grid(axis="x", color=GRID_GRAY, linestyle="--", linewidth=0.6, alpha=0.6)
-    ax1.grid(axis="y", visible=False)
-
-    drift_sorted = drift_df.sort_values("rtb_stat_value", ascending=True)
-    y_d = np.arange(len(drift_sorted))
-    ax2.barh(y_d + 0.18, drift_sorted["rtb_stat_value"], height=0.35, color=ACCENT_RED, label="RTB Exposed vs Unexposed (T=1)")
-    ax2.barh(y_d - 0.18, drift_sorted["split_stat_value"], height=0.35, color=ACCENT_BLUE, label="Train vs Holdout Split Stability")
-    ax2.axvline(0.10, color=TEXT_PRIMARY, linestyle="--", linewidth=1.2, label="0.10 Drift Threshold")
-    ax2.set_yticks(y_d)
-    ax2.set_yticklabels(drift_sorted["feature"], fontsize=9, color=TEXT_PRIMARY)
-    ax2.set_xlabel("Evidently Wasserstein Drift Distance", fontsize=9.5, color=TEXT_MUTED)
-    ax2.set_title("Selection Bias vs Split Stability (Evidently AI)", fontsize=11.5, fontweight="bold", color=TEXT_PRIMARY, loc="left", pad=10)
-    ax2.legend(frameon=True, facecolor=BG_WHITE, edgecolor=GRID_GRAY, fontsize=8.0, loc="lower right")
-    ax2.grid(axis="x", color=GRID_GRAY, linestyle="--", linewidth=0.6, alpha=0.6)
-    ax2.grid(axis="y", visible=False)
-
-    p4 = fig_dir / "governance_drift_balance.png"
+        x_txt = (prof + 3.5) if prof >= 0 else 3.5
+        ax.text(
+            x_txt,
+            i,
+            f"{prof_str} ({sh:.1f}% pop)",
+            va="center",
+            ha="left",
+            fontsize=9.2,
+            fontweight="bold",
+            color=TEXT_PRIMARY,
+        )
+    ax.set_yticks(yq)
+    ax.set_yticklabels(q_names, fontsize=9.8, color=TEXT_PRIMARY)
+    ax.set_xlim(min(q_profits) - 20.0, max(q_profits) + 88.0)
+    ax.set_xlabel("Holdout IPW Net Profit If Targeted ($ Thousands)", fontsize=10, color=TEXT_MUTED)
+    ax.set_title("4-Quadrant Persuasion Economics (2.80M Holdout)", fontsize=12.0, fontweight="bold", color=TEXT_PRIMARY, loc="left", pad=12)
+    ax.grid(axis="x", color=GRID_GRAY, linestyle="--", linewidth=0.6, alpha=0.6)
+    ax.grid(axis="y", visible=False)
+    p4 = fig_dir / "persuasion_quadrants.png"
     fig.tight_layout()
     fig.savefig(p4, dpi=300)
     plt.close(fig)
     saved_paths.append(str(p4))
 
-    print(f"[figures] Generated {len(saved_paths)} charts in {fig_dir}")
+    # 5. Single-Panel Full 13.98M RCT Covariate Balance
+    fig, ax = plt.subplots(figsize=(7.6, 4.6), dpi=300, facecolor=BG_WHITE)
+    _apply_github_light_style(ax)
+    cov_sorted = cov_df.sort_values("abs_smd", ascending=True)
+    ax.barh(cov_sorted["feature"], cov_sorted["abs_smd"], color=ACCENT_GREEN, height=0.62)
+    ax.axvline(0.05, color=ACCENT_RED, linestyle="--", linewidth=1.4, label="0.05 Balance Threshold")
+    ax.set_xlim(0, max(0.06, float(cov_sorted["abs_smd"].max()) * 1.25))
+    ax.set_xlabel("Absolute Standardized Mean Difference |SMD|", fontsize=10, color=TEXT_MUTED)
+    ax.set_title("Full 13.98M RCT Covariate Balance (T=1 vs T=0)", fontsize=12.0, fontweight="bold", color=TEXT_PRIMARY, loc="left", pad=12)
+    ax.legend(frameon=True, facecolor=BG_WHITE, edgecolor=GRID_GRAY, fontsize=8.8, loc="lower right")
+    ax.grid(axis="x", color=GRID_GRAY, linestyle="--", linewidth=0.6, alpha=0.6)
+    ax.grid(axis="y", visible=False)
+    p5 = fig_dir / "rct_covariate_balance.png"
+    fig.tight_layout()
+    fig.savefig(p5, dpi=300)
+    plt.close(fig)
+    saved_paths.append(str(p5))
+
+    # 6. Single-Panel Evidently RTB Selection Bias vs Split Stability
+    fig, ax = plt.subplots(figsize=(7.6, 4.6), dpi=300, facecolor=BG_WHITE)
+    _apply_github_light_style(ax)
+    drift_sorted = drift_df.sort_values("rtb_stat_value", ascending=True)
+    y_d = np.arange(len(drift_sorted))
+    ax.barh(y_d + 0.18, drift_sorted["rtb_stat_value"], height=0.35, color=ACCENT_RED, label="RTB Exposed vs Unexposed (T=1)")
+    ax.barh(y_d - 0.18, drift_sorted["split_stat_value"], height=0.35, color=ACCENT_BLUE, label="Train vs Holdout Split Stability")
+    ax.axvline(0.10, color=TEXT_PRIMARY, linestyle="--", linewidth=1.2, label="0.10 Drift Threshold")
+    ax.set_yticks(y_d)
+    ax.set_yticklabels(drift_sorted["feature"], fontsize=9.2, color=TEXT_PRIMARY)
+    ax.set_xlabel("Evidently Wasserstein Drift Distance", fontsize=10, color=TEXT_MUTED)
+    ax.set_title("Selection Bias vs Split Stability (Evidently AI)", fontsize=12.0, fontweight="bold", color=TEXT_PRIMARY, loc="left", pad=12)
+    ax.legend(frameon=True, facecolor=BG_WHITE, edgecolor=GRID_GRAY, fontsize=8.5, loc="lower right")
+    ax.grid(axis="x", color=GRID_GRAY, linestyle="--", linewidth=0.6, alpha=0.6)
+    ax.grid(axis="y", visible=False)
+    p6 = fig_dir / "evidently_selection_drift.png"
+    fig.tight_layout()
+    fig.savefig(p6, dpi=300)
+    plt.close(fig)
+    saved_paths.append(str(p6))
+
+    print(f"[figures] Generated {len(saved_paths)} single-panel charts in {fig_dir}")
     return saved_paths
 
 

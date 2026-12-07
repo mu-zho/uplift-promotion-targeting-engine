@@ -38,12 +38,12 @@ def test_policy_optimizer_stays_decoupled_from_heavy_training_deps() -> None:
     assert proc.returncode == 0, proc.stderr or proc.stdout
 
 
-def test_case_study_pdf_has_six_pages_and_clean_copy() -> None:
-    """Verify docs/Uplift_Promotion_Targeting_Case_Study.pdf has 6 slides, SSoT tokens, and clean copy."""
+def test_case_study_pdf_has_nine_pages_and_clean_copy() -> None:
+    """Verify docs/Uplift_Promotion_Targeting_Case_Study.pdf has 9 slides, SSoT tokens, and clean copy."""
     pdf_path = resolve_path("docs/Uplift_Promotion_Targeting_Case_Study.pdf")
     assert pdf_path.exists()
     reader = PdfReader(str(pdf_path))
-    assert len(reader.pages) == 6
+    assert len(reader.pages) == 9
 
     full_text = "\n".join(page.extract_text() or "" for page in reader.pages)
     metrics = load_metrics_summary()

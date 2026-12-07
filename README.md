@@ -9,7 +9,7 @@
 
 Causal uplift modeling, interpretable policy tree distillation, and cannibalization-aware promotion optimization built on all 13,979,592 rows of Criteo Uplift v2.1. Replaces naive propensity targeting with net incremental profit optimization (`V * tau(x) - D * mu1(x) - c_ad`) to eliminate voucher subsidies wasted on organic buyers ("Sure Things"). All numbers below come from [`reports/metrics_summary.json`](reports/metrics_summary.json) and match [`docs/Uplift_Promotion_Targeting_Case_Study.pdf`](docs/Uplift_Promotion_Targeting_Case_Study.pdf).
 
-**Live Demo:** [Open Interactive Streamlit Promotion Simulator](https://uplift-promotion-targeting-engine.streamlit.app/) | [View 6-Slide Case Study PDF](docs/Uplift_Promotion_Targeting_Case_Study.pdf)
+**Live Demo:** [Open Interactive Streamlit Promotion Simulator](https://uplift-promotion-targeting-engine.streamlit.app/) | [View 9-Slide Case Study PDF](docs/Uplift_Promotion_Targeting_Case_Study.pdf)
 
 ---
 
@@ -72,8 +72,12 @@ A centralized configuration ([`configs/config.yaml`](configs/config.yaml)) and s
 - **3-Layer Governance & Evidently RTB Selection-Bias Proof ([`src/monitoring/governance_audit.py`](src/monitoring/governance_audit.py)):** All 12 covariates pass `|SMD| < 0.05` (`max = 0.0488`) with Logistic Propensity `AUC = 0.5081` (`P05-P95: 0.843-0.865`), confirming positivity. Evidently AI finds **0/12** drifted features between `Train` and `Holdout` (`0.00%`), whereas comparing `Exposed Treated (T=1, exposure=1)` against `Unexposed Treated (T=1, exposure=0)` triggers **12/12** drifted features (`100.00%`, `f3 Wasserstein = 2.47`), proving that filtering on ad exposure introduces severe RTB auction selection bias.
 
 <p>
-  <img src="reports/figures/shap_cate_and_quadrants.png" width="49%" alt="Top TreeSHAP CATE Drivers and 4-Quadrant Persuasion Economics" />
-  <img src="reports/figures/governance_drift_balance.png" width="49%" alt="13.98M RCT Covariate Balance and Evidently RTB Selection Bias Drift" />
+  <img src="reports/figures/shap_cate_drivers.png" width="49%" alt="Top TreeSHAP Drivers of Treatment Uplift" />
+  <img src="reports/figures/persuasion_quadrants.png" width="49%" alt="4-Quadrant Persuasion Economics" />
+</p>
+<p>
+  <img src="reports/figures/rct_covariate_balance.png" width="49%" alt="Full 13.98M RCT Covariate Balance" />
+  <img src="reports/figures/evidently_selection_drift.png" width="49%" alt="Evidently RTB Selection Bias vs Split Stability" />
 </p>
 
 ---
@@ -91,9 +95,9 @@ uplift-promotion-targeting-engine/
 ├── configs/
 │   └── config.yaml                 # Centralized URLs, splits, LightGBM & unit-economics params
 ├── docs/
-│   └── Uplift_Promotion_Targeting_Case_Study.pdf # 6-slide minimalist PDF case study
+│   └── Uplift_Promotion_Targeting_Case_Study.pdf # 9-slide minimalist PDF case study
 ├── reports/
-│   ├── figures/                    # 4 tracked Matplotlib analytical PNG charts
+│   ├── figures/                    # 6 tracked Matplotlib analytical PNG charts
 │   ├── data_quality_audit.json     # Full 13.98M RCT SRM, SMD, compliance & LATE log
 │   └── metrics_summary.json        # Single source of truth for all metrics & drift
 ├── src/
