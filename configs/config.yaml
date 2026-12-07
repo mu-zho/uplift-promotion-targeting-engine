@@ -1,0 +1,101 @@
+project:
+  name: uplift-promotion-targeting-engine
+  seed: 42
+  feature_cols: [f0, f1, f2, f3, f4, f5, f6, f7, f8, f9, f10, f11]
+  forbidden_features: [treatment, conversion, visit, exposure, row_id, split_id]
+
+data:
+  primary_url: "https://huggingface.co/datasets/criteo/criteo-uplift/resolve/main/criteo-research-uplift-v2.1.csv.gz"
+  fallback_url: "http://go.criteo.net/criteo-research-uplift-v2.1.csv.gz"
+  raw_gz_path: "data/raw/criteo-research-uplift-v2.1.csv.gz"
+  full_parquet_path: "data/processed/criteo_uplift.parquet"
+  train_parquet_path: "data/processed/train_3m.parquet"
+  val_parquet_path: "data/processed/val_1m.parquet"
+  holdout_parquet_path: "data/processed/holdout_full.parquet"
+  duckdb_memory_limit: "4GB"
+  duckdb_threads: 4
+  train_pool_pct: 60
+  val_pool_pct: 20
+  holdout_pool_pct: 20
+  train_sample_rows: 3000000
+  val_sample_rows: 1000000
+  pandera_sample_rows: 100000
+
+paths:
+  metrics_summary_path: "reports/metrics_summary.json"
+  data_quality_audit_path: "reports/data_quality_audit.json"
+  figures_dir: "reports/figures"
+  app_data_dir: "app/data"
+  bundle_path: "app/data/uplift_bundle.joblib"
+  mlflow_tracking_uri: "sqlite:///mlflow.db"
+  mlflow_experiment: "uplift_promotion_targeting"
+
+modeling:
+  primary_target: "conversion"
+  secondary_target: "visit"
+  lgbm_outcome_params:
+    objective: "binary"
+    learning_rate: 0.04
+    num_leaves: 31
+    max_depth: 5
+    min_child_samples: 500
+    subsample: 0.8
+    subsample_freq: 1
+    colsample_bytree: 0.8
+    reg_lambda: 5.0
+    n_estimators: 220
+    n_jobs: 4
+    random_state: 42
+    verbose: -1
+  lgbm_cate_params:
+    objective: "regression"
+    learning_rate: 0.04
+    num_leaves: 31
+    max_depth: 5
+    min_child_samples: 800
+    subsample: 0.8
+    subsample_freq: 1
+    colsample_bytree: 0.8
+    reg_lambda: 12.0
+    n_estimators: 150
+    n_jobs: 4
+    random_state: 42
+    verbose: -1
+  policy_tree:
+    max_depth: 4
+    min_samples_leaf: 30000
+    random_state: 42
+  shap_sample_rows: 50000
+  dashboard_sim_rows: 200000
+
+unit_economics:
+  base_case:
+    name: "Base Case"
+    margin_v: 100.0
+    discount_d: 25.0
+    ad_cost_c: 0.05
+  scenarios:
+    - name: "Conservative"
+      margin_v: 80.0
+      discount_d: 25.0
+      ad_cost_c: 0.07
+    - name: "Base Case"
+      margin_v: 100.0
+      discount_d: 25.0
+      ad_cost_c: 0.05
+    - name: "Margin-Rich"
+      margin_v: 130.0
+      discount_d: 20.0
+      ad_cost_c: 0.04
+    - name: "Pure AdTech (No Voucher)"
+      margin_v: 100.0
+      discount_d: 0.0
+      ad_cost_c: 0.05
+
+governance:
+  expected_treatment_share: 0.85
+  srm_alpha: 0.01
+  smd_threshold: 0.05
+  evidently_sample_rows: 100000
+  drift_threshold: 0.10
+  confounding_draws: 5

@@ -1,0 +1,162 @@
+{
+  "dataset": "Criteo Uplift Prediction v2.1",
+  "total_rows": 13979592,
+  "pandera_sample_rows_validated": 100000,
+  "null_values_total": 0,
+  "treated_rows": 11882655,
+  "control_rows": 2096937,
+  "observed_treatment_share_pct": 85.0,
+  "expected_treatment_share_pct": 85.0,
+  "srm_chi2_stat": 0.0,
+  "srm_p_value": 0.998924,
+  "srm_passed": true,
+  "one_sided_noncompliance": {
+    "control_exposed_violations": 0,
+    "treated_exposed_rows": 428212,
+    "compliance_rate_pct": 3.6037
+  },
+  "causal_population_effects": {
+    "overall_conversion_rate_pct": 0.2917,
+    "overall_visit_rate_pct": 4.6992,
+    "overall_exposure_rate_pct": 3.0631,
+    "conv_rate_treated_pct": 0.3089,
+    "conv_rate_control_pct": 0.1938,
+    "conv_itt_ate_pct": 0.1152,
+    "conv_itt_ate_bps": 11.52,
+    "conv_relative_lift_pct": 59.45,
+    "conv_wald_late_pct": 3.1964,
+    "visit_rate_treated_pct": 4.8543,
+    "visit_rate_control_pct": 3.8201,
+    "visit_itt_ate_pct": 1.0342,
+    "visit_relative_lift_pct": 27.07,
+    "visit_wald_late_pct": 28.6996,
+    "conv_given_visit_treated_pct": 6.3643,
+    "conv_given_visit_control_pct": 5.0721
+  },
+  "covariate_balance": {
+    "smd_threshold": 0.05,
+    "max_abs_smd": 0.048836,
+    "all_balanced": true,
+    "features": [
+      {
+        "feature": "f0",
+        "mean_treated": 19.614755,
+        "mean_control": 19.651705,
+        "smd": -0.006866,
+        "abs_smd": 0.006866,
+        "balanced": true
+      },
+      {
+        "feature": "f1",
+        "mean_treated": 10.070336,
+        "mean_control": 10.067935,
+        "smd": 0.023994,
+        "abs_smd": 0.023994,
+        "balanced": true
+      },
+      {
+        "feature": "f2",
+        "mean_treated": 8.446302,
+        "mean_control": 8.448173,
+        "smd": -0.006241,
+        "abs_smd": 0.006241,
+        "balanced": true
+      },
+      {
+        "feature": "f3",
+        "mean_treated": 4.169412,
+        "mean_control": 4.232821,
+        "smd": -0.048836,
+        "abs_smd": 0.048836,
+        "balanced": true
+      },
+      {
+        "feature": "f4",
+        "mean_treated": 10.339245,
+        "mean_control": 10.336526,
+        "smd": 0.007966,
+        "abs_smd": 0.007966,
+        "balanced": true
+      },
+      {
+        "feature": "f5",
+        "mean_treated": 4.026602,
+        "mean_control": 4.039339,
+        "smd": -0.030557,
+        "abs_smd": 0.030557,
+        "balanced": true
+      },
+      {
+        "feature": "f6",
+        "mean_treated": -4.182792,
+        "mean_control": -3.99988,
+        "smd": -0.040448,
+        "abs_smd": 0.040448,
+        "balanced": true
+      },
+      {
+        "feature": "f7",
+        "mean_treated": 5.105555,
+        "mean_control": 5.080284,
+        "smd": 0.02127,
+        "abs_smd": 0.02127,
+        "balanced": true
+      },
+      {
+        "feature": "f8",
+        "mean_treated": 3.933392,
+        "mean_control": 3.934652,
+        "smd": -0.022433,
+        "abs_smd": 0.022433,
+        "balanced": true
+      },
+      {
+        "feature": "f9",
+        "mean_treated": 16.052589,
+        "mean_control": 15.886252,
+        "smd": 0.024001,
+        "abs_smd": 0.024001,
+        "balanced": true
+      },
+      {
+        "feature": "f10",
+        "mean_treated": 5.33366,
+        "mean_control": 5.331898,
+        "smd": 0.010563,
+        "abs_smd": 0.010563,
+        "balanced": true
+      },
+      {
+        "feature": "f11",
+        "mean_treated": -0.170985,
+        "mean_control": -0.170868,
+        "smd": -0.00516,
+        "abs_smd": 0.00516,
+        "balanced": true
+      }
+    ]
+  },
+  "pool_splits": {
+    "train_pool": {
+      "rows": 8386835,
+      "treatment_share_pct": 85.0005,
+      "conversion_rate_pct": 0.2901,
+      "visit_rate_pct": 4.7026,
+      "exposure_rate_pct": 3.0639
+    },
+    "val_pool": {
+      "rows": 2796338,
+      "treatment_share_pct": 84.9936,
+      "conversion_rate_pct": 0.298,
+      "visit_rate_pct": 4.6986,
+      "exposure_rate_pct": 3.0621
+    },
+    "holdout_full": {
+      "rows": 2796419,
+      "treatment_share_pct": 85.0051,
+      "conversion_rate_pct": 0.2901,
+      "visit_rate_pct": 4.6895,
+      "exposure_rate_pct": 3.0618
+    }
+  }
+}

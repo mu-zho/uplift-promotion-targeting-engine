@@ -1,0 +1,809 @@
+{
+  "data_quality": {
+    "dataset": "Criteo Uplift Prediction v2.1",
+    "total_rows": 13979592,
+    "pandera_sample_rows_validated": 100000,
+    "null_values_total": 0,
+    "treated_rows": 11882655,
+    "control_rows": 2096937,
+    "observed_treatment_share_pct": 85.0,
+    "expected_treatment_share_pct": 85.0,
+    "srm_chi2_stat": 0.0,
+    "srm_p_value": 0.998924,
+    "srm_passed": true,
+    "one_sided_noncompliance": {
+      "control_exposed_violations": 0,
+      "treated_exposed_rows": 428212,
+      "compliance_rate_pct": 3.6037
+    },
+    "causal_population_effects": {
+      "overall_conversion_rate_pct": 0.2917,
+      "overall_visit_rate_pct": 4.6992,
+      "overall_exposure_rate_pct": 3.0631,
+      "conv_rate_treated_pct": 0.3089,
+      "conv_rate_control_pct": 0.1938,
+      "conv_itt_ate_pct": 0.1152,
+      "conv_itt_ate_bps": 11.52,
+      "conv_relative_lift_pct": 59.45,
+      "conv_wald_late_pct": 3.1964,
+      "visit_rate_treated_pct": 4.8543,
+      "visit_rate_control_pct": 3.8201,
+      "visit_itt_ate_pct": 1.0342,
+      "visit_relative_lift_pct": 27.07,
+      "visit_wald_late_pct": 28.6996,
+      "conv_given_visit_treated_pct": 6.3643,
+      "conv_given_visit_control_pct": 5.0721
+    },
+    "covariate_balance": {
+      "smd_threshold": 0.05,
+      "max_abs_smd": 0.048836,
+      "all_balanced": true,
+      "features": [
+        {
+          "feature": "f0",
+          "mean_treated": 19.614755,
+          "mean_control": 19.651705,
+          "smd": -0.006866,
+          "abs_smd": 0.006866,
+          "balanced": true
+        },
+        {
+          "feature": "f1",
+          "mean_treated": 10.070336,
+          "mean_control": 10.067935,
+          "smd": 0.023994,
+          "abs_smd": 0.023994,
+          "balanced": true
+        },
+        {
+          "feature": "f2",
+          "mean_treated": 8.446302,
+          "mean_control": 8.448173,
+          "smd": -0.006241,
+          "abs_smd": 0.006241,
+          "balanced": true
+        },
+        {
+          "feature": "f3",
+          "mean_treated": 4.169412,
+          "mean_control": 4.232821,
+          "smd": -0.048836,
+          "abs_smd": 0.048836,
+          "balanced": true
+        },
+        {
+          "feature": "f4",
+          "mean_treated": 10.339245,
+          "mean_control": 10.336526,
+          "smd": 0.007966,
+          "abs_smd": 0.007966,
+          "balanced": true
+        },
+        {
+          "feature": "f5",
+          "mean_treated": 4.026602,
+          "mean_control": 4.039339,
+          "smd": -0.030557,
+          "abs_smd": 0.030557,
+          "balanced": true
+        },
+        {
+          "feature": "f6",
+          "mean_treated": -4.182792,
+          "mean_control": -3.99988,
+          "smd": -0.040448,
+          "abs_smd": 0.040448,
+          "balanced": true
+        },
+        {
+          "feature": "f7",
+          "mean_treated": 5.105555,
+          "mean_control": 5.080284,
+          "smd": 0.02127,
+          "abs_smd": 0.02127,
+          "balanced": true
+        },
+        {
+          "feature": "f8",
+          "mean_treated": 3.933392,
+          "mean_control": 3.934652,
+          "smd": -0.022433,
+          "abs_smd": 0.022433,
+          "balanced": true
+        },
+        {
+          "feature": "f9",
+          "mean_treated": 16.052589,
+          "mean_control": 15.886252,
+          "smd": 0.024001,
+          "abs_smd": 0.024001,
+          "balanced": true
+        },
+        {
+          "feature": "f10",
+          "mean_treated": 5.33366,
+          "mean_control": 5.331898,
+          "smd": 0.010563,
+          "abs_smd": 0.010563,
+          "balanced": true
+        },
+        {
+          "feature": "f11",
+          "mean_treated": -0.170985,
+          "mean_control": -0.170868,
+          "smd": -0.00516,
+          "abs_smd": 0.00516,
+          "balanced": true
+        }
+      ]
+    },
+    "pool_splits": {
+      "train_pool": {
+        "rows": 8386835,
+        "treatment_share_pct": 85.0005,
+        "conversion_rate_pct": 0.2901,
+        "visit_rate_pct": 4.7026,
+        "exposure_rate_pct": 3.0639
+      },
+      "val_pool": {
+        "rows": 2796338,
+        "treatment_share_pct": 84.9936,
+        "conversion_rate_pct": 0.298,
+        "visit_rate_pct": 4.6986,
+        "exposure_rate_pct": 3.0621
+      },
+      "holdout_full": {
+        "rows": 2796419,
+        "treatment_share_pct": 85.0051,
+        "conversion_rate_pct": 0.2901,
+        "visit_rate_pct": 4.6895,
+        "exposure_rate_pct": 3.0618
+      }
+    }
+  },
+  "splits": {
+    "feature_cols": [
+      "f0",
+      "f1",
+      "f2",
+      "f3",
+      "f4",
+      "f5",
+      "f6",
+      "f7",
+      "f8",
+      "f9",
+      "f10",
+      "f11"
+    ],
+    "forbidden_features": [
+      "conversion",
+      "exposure",
+      "row_id",
+      "split_id",
+      "treatment",
+      "visit"
+    ],
+    "zero_row_id_overlap": true,
+    "train": {
+      "pool_rows": 8386835,
+      "materialized_rows": 3000000,
+      "treatment_share_pct": 85.0005,
+      "conversion_rate_pct": 0.2901,
+      "visit_rate_pct": 4.7008,
+      "exposure_rate_pct": 3.0756
+    },
+    "validation": {
+      "pool_rows": 2796338,
+      "materialized_rows": 1000000,
+      "treatment_share_pct": 84.9935,
+      "conversion_rate_pct": 0.298,
+      "visit_rate_pct": 4.7069,
+      "exposure_rate_pct": 3.0556
+    },
+    "holdout": {
+      "pool_rows": 2796419,
+      "materialized_rows": 2796419,
+      "treatment_share_pct": 85.0051,
+      "conversion_rate_pct": 0.2901,
+      "visit_rate_pct": 4.6895,
+      "exposure_rate_pct": 3.0618
+    }
+  },
+  "modeling": {
+    "winner_model": "S-Learner",
+    "winner_code": "s_learner",
+    "train_rows": 3000000,
+    "val_rows": 1000000,
+    "holdout_rows": 2796419,
+    "bundle_size_mb": 0.608,
+    "validation_benchmark": {
+      "Propensity Baseline": {
+        "qini_gain_per_1k": 0.533753,
+        "auuc_per_1k": 1.118618,
+        "qini_coeff": 0.912609,
+        "uplift_at_10pct_bps": 87.1194,
+        "uplift_at_20pct_bps": 48.9605
+      },
+      "S-Learner": {
+        "qini_gain_per_1k": 0.575209,
+        "auuc_per_1k": 1.160074,
+        "qini_coeff": 0.983491,
+        "uplift_at_10pct_bps": 91.4572,
+        "uplift_at_20pct_bps": 51.2197
+      },
+      "T-Learner": {
+        "qini_gain_per_1k": 0.498119,
+        "auuc_per_1k": 1.082984,
+        "qini_coeff": 0.851682,
+        "uplift_at_10pct_bps": 84.6738,
+        "uplift_at_20pct_bps": 48.4332
+      },
+      "X-Learner": {
+        "qini_gain_per_1k": 0.537206,
+        "auuc_per_1k": 1.122071,
+        "qini_coeff": 0.918514,
+        "uplift_at_10pct_bps": 91.0671,
+        "uplift_at_20pct_bps": 49.3024
+      },
+      "DR-Learner": {
+        "qini_gain_per_1k": 0.536394,
+        "auuc_per_1k": 1.121259,
+        "qini_coeff": 0.917125,
+        "uplift_at_10pct_bps": 83.7144,
+        "uplift_at_20pct_bps": 45.8108
+      }
+    },
+    "holdout_benchmark": {
+      "Propensity Baseline": {
+        "qini_gain_per_1k": 0.527827,
+        "auuc_per_1k": 1.110715,
+        "qini_coeff": 0.905537,
+        "uplift_at_10pct_bps": 80.9161,
+        "uplift_at_20pct_bps": 50.6873,
+        "uplift_at_30pct_bps": 35.8316
+      },
+      "S-Learner": {
+        "qini_gain_per_1k": 0.52756,
+        "auuc_per_1k": 1.110448,
+        "qini_coeff": 0.905078,
+        "uplift_at_10pct_bps": 80.9874,
+        "uplift_at_20pct_bps": 50.9828,
+        "uplift_at_30pct_bps": 35.7413
+      },
+      "T-Learner": {
+        "qini_gain_per_1k": 0.391433,
+        "auuc_per_1k": 0.974321,
+        "qini_coeff": 0.671539,
+        "uplift_at_10pct_bps": 73.8175,
+        "uplift_at_20pct_bps": 43.8736,
+        "uplift_at_30pct_bps": 31.724
+      },
+      "X-Learner": {
+        "qini_gain_per_1k": 0.506467,
+        "auuc_per_1k": 1.089356,
+        "qini_coeff": 0.868893,
+        "uplift_at_10pct_bps": 83.064,
+        "uplift_at_20pct_bps": 48.4844,
+        "uplift_at_30pct_bps": 32.9601
+      },
+      "DR-Learner": {
+        "qini_gain_per_1k": 0.461843,
+        "auuc_per_1k": 1.044732,
+        "qini_coeff": 0.792335,
+        "uplift_at_10pct_bps": 78.6716,
+        "uplift_at_20pct_bps": 45.1684,
+        "uplift_at_30pct_bps": 31.408
+      }
+    },
+    "visit_funnel_diagnostic": {
+      "visit_t_learner_qini_gain_per_1k": 4.319993,
+      "visit_t_learner_auuc_per_1k": 9.359799,
+      "visit_t_learner_uplift_at_20pct_pp": 3.906,
+      "propensity_visit_qini_gain_per_1k": 4.357038
+    },
+    "decile_calibration": {
+      "r2": 0.9946,
+      "pearson_r": 0.999,
+      "top_decile_observed_uplift_bps": 80.987,
+      "bottom_decile_observed_uplift_bps": 0.683
+    },
+    "top_shap_drivers": [
+      {
+        "feature": "f8",
+        "mean_abs_shap": 0.7045,
+        "share_pct": 39.5,
+        "mean_signed_shap": -0.105398
+      },
+      {
+        "feature": "f2",
+        "mean_abs_shap": 0.335329,
+        "share_pct": 18.8,
+        "mean_signed_shap": 0.076198
+      },
+      {
+        "feature": "f9",
+        "mean_abs_shap": 0.226625,
+        "share_pct": 12.71,
+        "mean_signed_shap": -0.016636
+      },
+      {
+        "feature": "f6",
+        "mean_abs_shap": 0.118606,
+        "share_pct": 6.65,
+        "mean_signed_shap": 0.011746
+      },
+      {
+        "feature": "f0",
+        "mean_abs_shap": 0.115348,
+        "share_pct": 6.47,
+        "mean_signed_shap": 0.041257
+      }
+    ],
+    "policy_tree_text": "|--- f3 <= 1.52\n|   |--- f10 <= 5.34\n|   |   |--- f9 <= 30.61\n|   |   |   |--- f8 <= 3.93\n|   |   |   |   |--- value: [0.01]\n|   |   |   |--- f8 >  3.93\n|   |   |   |   |--- value: [-0.05]\n|   |   |--- f9 >  30.61\n|   |   |   |--- value: [0.22]\n|   |--- f10 >  5.34\n|   |   |--- value: [0.45]\n|--- f3 >  1.52\n|   |--- f4 <= 11.30\n|   |   |--- f8 <= 3.80\n|   |   |   |--- f6 <= -1.85\n|   |   |   |   |--- value: [0.13]\n|   |   |   |--- f6 >  -1.85\n|   |   |   |   |--- value: [-0.04]\n|   |   |--- f8 >  3.80\n|   |   |   |--- f3 <= 3.63\n|   |   |   |   |--- value: [-0.03]\n|   |   |   |--- f3 >  3.63\n|   |   |   |   |--- value: [-0.05]\n|   |--- f4 >  11.30\n|   |   |--- value: [-0.31]\n",
+    "runtime_seconds": 527.71
+  },
+  "optimization": {
+    "base_unit_economics": {
+      "margin_v_usd": 100.0,
+      "discount_d_usd": 25.0,
+      "ad_cost_c_usd": 0.05
+    },
+    "holdout_policies": {
+      "Blanket Targeting (100%)": {
+        "targeted_users": 2796419,
+        "targeted_share_pct": 100.0,
+        "realized_inc_conversions": 3260.0,
+        "total_spend_usd": 354866.76,
+        "realized_net_profit_usd": -28866.71,
+        "profit_se_usd": 20326.35,
+        "profit_ci95_low_usd": -68706.36,
+        "profit_ci95_high_usd": 10972.93,
+        "incremental_roi_pct": -8.13,
+        "incremental_roas": 0.9187,
+        "wasted_spend_on_sure_things_usd": 124455.45,
+        "sleeping_dog_profit_impact_usd": -3892.35
+      },
+      "Propensity Top-20%": {
+        "targeted_users": 559309,
+        "targeted_share_pct": 20.0,
+        "realized_inc_conversions": 3102.09,
+        "total_spend_usd": 231894.28,
+        "realized_net_profit_usd": 78314.36,
+        "profit_se_usd": 19775.91,
+        "profit_ci95_low_usd": 39553.58,
+        "profit_ci95_high_usd": 117075.15,
+        "incremental_roi_pct": 33.77,
+        "incremental_roas": 1.3377,
+        "wasted_spend_on_sure_things_usd": 113649.02,
+        "sleeping_dog_profit_impact_usd": -3891.35
+      },
+      "Naive Uplift-Only (Ignore D)": {
+        "targeted_users": 430011,
+        "targeted_share_pct": 15.38,
+        "realized_inc_conversions": 3027.3,
+        "total_spend_usd": 216724.03,
+        "realized_net_profit_usd": 86005.91,
+        "profit_se_usd": 19249.59,
+        "profit_ci95_low_usd": 48276.71,
+        "profit_ci95_high_usd": 123735.11,
+        "incremental_roi_pct": 39.68,
+        "incremental_roas": 1.3968,
+        "wasted_spend_on_sure_things_usd": 102954.07,
+        "sleeping_dog_profit_impact_usd": 0.0
+      },
+      "Distilled Policy Tree": {
+        "targeted_users": 151422,
+        "targeted_share_pct": 5.41,
+        "realized_inc_conversions": 2168.82,
+        "total_spend_usd": 114476.39,
+        "realized_net_profit_usd": 102405.85,
+        "profit_se_usd": 12993.2,
+        "profit_ci95_low_usd": 76939.17,
+        "profit_ci95_high_usd": 127872.52,
+        "incremental_roi_pct": 89.46,
+        "incremental_roas": 1.8946,
+        "wasted_spend_on_sure_things_usd": 34068.29,
+        "sleeping_dog_profit_impact_usd": 668.97
+      },
+      "Cannibalization-Aware Optimizer": {
+        "targeted_users": 162742,
+        "targeted_share_pct": 5.82,
+        "realized_inc_conversions": 2116.68,
+        "total_spend_usd": 113071.93,
+        "realized_net_profit_usd": 98596.02,
+        "profit_se_usd": 12904.39,
+        "profit_ci95_low_usd": 73303.41,
+        "profit_ci95_high_usd": 123888.63,
+        "incremental_roi_pct": 87.2,
+        "incremental_roas": 1.872,
+        "wasted_spend_on_sure_things_usd": 0.0,
+        "sleeping_dog_profit_impact_usd": 0.0
+      }
+    },
+    "optimizer_profit_lift_vs_propensity_usd": 20281.66,
+    "optimizer_profit_lift_vs_blanket_usd": 127462.73,
+    "sure_things_spend_saved_vs_blanket_usd": 124455.45,
+    "quadrant_breakdown": [
+      {
+        "quadrant": "Persuadables",
+        "users": 162742,
+        "audience_share_pct": 5.82,
+        "mean_predicted_cate_bps": 95.071,
+        "mean_baseline_mu0_pct": 1.471,
+        "if_targeted_ipw_profit_usd": 98596.02,
+        "if_targeted_spend_usd": 113071.93,
+        "if_targeted_inc_conv": 2116.68
+      },
+      {
+        "quadrant": "Sure Things",
+        "users": 536286,
+        "audience_share_pct": 19.18,
+        "mean_predicted_cate_bps": 14.456,
+        "mean_baseline_mu0_pct": 0.574,
+        "if_targeted_ipw_profit_usd": -23990.34,
+        "if_targeted_spend_usd": 124455.45,
+        "if_targeted_inc_conv": 1004.65
+      },
+      {
+        "quadrant": "Lost Causes",
+        "users": 2096918,
+        "audience_share_pct": 74.99,
+        "mean_predicted_cate_bps": 0.542,
+        "mean_baseline_mu0_pct": 0.01,
+        "if_targeted_ipw_profit_usd": -99580.05,
+        "if_targeted_spend_usd": 113492.44,
+        "if_targeted_inc_conv": 139.12
+      },
+      {
+        "quadrant": "Sleeping Dogs",
+        "users": 473,
+        "audience_share_pct": 0.02,
+        "mean_predicted_cate_bps": -62.406,
+        "mean_baseline_mu0_pct": 36.836,
+        "if_targeted_ipw_profit_usd": -3892.35,
+        "if_targeted_spend_usd": 3846.95,
+        "if_targeted_inc_conv": -0.45
+      }
+    ],
+    "sensitivity_scenarios": [
+      {
+        "scenario": "Conservative",
+        "margin_v_usd": 80.0,
+        "discount_d_usd": 25.0,
+        "ad_cost_c_usd": 0.07,
+        "optimizer_target_share_pct": 2.34,
+        "optimizer_net_profit_usd": 40485.03,
+        "optimizer_roi_pct": 57.1,
+        "propensity_top20_profit_usd": 5086.45,
+        "blanket_profit_usd": -149995.1,
+        "profit_lift_vs_propensity_usd": 35398.58
+      },
+      {
+        "scenario": "Base Case",
+        "margin_v_usd": 100.0,
+        "discount_d_usd": 25.0,
+        "ad_cost_c_usd": 0.05,
+        "optimizer_target_share_pct": 5.82,
+        "optimizer_net_profit_usd": 98596.02,
+        "optimizer_roi_pct": 87.2,
+        "propensity_top20_profit_usd": 78314.36,
+        "blanket_profit_usd": -28866.71,
+        "profit_lift_vs_propensity_usd": 20281.66
+      },
+      {
+        "scenario": "Margin-Rich",
+        "margin_v_usd": 130.0,
+        "discount_d_usd": 20.0,
+        "ad_cost_c_usd": 0.04,
+        "optimizer_target_share_pct": 12.61,
+        "optimizer_net_profit_usd": 220628.23,
+        "optimizer_roi_pct": 154.44,
+        "propensity_top20_profit_usd": 217755.82,
+        "blanket_profit_usd": 139906.65,
+        "profit_lift_vs_propensity_usd": 2872.41
+      },
+      {
+        "scenario": "Pure AdTech (No Voucher)",
+        "margin_v_usd": 100.0,
+        "discount_d_usd": 0.0,
+        "ad_cost_c_usd": 0.05,
+        "optimizer_target_share_pct": 15.38,
+        "optimizer_net_profit_usd": 281229.39,
+        "optimizer_roi_pct": 1308.01,
+        "propensity_top20_profit_usd": 282243.2,
+        "blanket_profit_usd": 186179.1,
+        "profit_lift_vs_propensity_usd": -1013.81
+      }
+    ],
+    "confounding_stress_test": {
+      "n_draws": 5,
+      "perturbation_spec": "25% low-mu0 treated dropout + N(1, 0.15) CATE noise + N(1, 0.10) mu1 noise",
+      "baseline_net_profit_usd": 9015.83,
+      "stressed_mean_net_profit_usd": 10845.19,
+      "profit_shift_pct": 20.29,
+      "baseline_qini_gain_per_1k": 0.647535,
+      "stressed_mean_qini_gain_per_1k": 0.84171,
+      "draws": [
+        {
+          "draw": 1,
+          "net_profit_usd": 8962.1,
+          "qini_gain_per_1k": 0.85224,
+          "targeted_share_pct": 6.44
+        },
+        {
+          "draw": 2,
+          "net_profit_usd": 10229.61,
+          "qini_gain_per_1k": 0.830847,
+          "targeted_share_pct": 6.42
+        },
+        {
+          "draw": 3,
+          "net_profit_usd": 9631.78,
+          "qini_gain_per_1k": 0.847074,
+          "targeted_share_pct": 6.41
+        },
+        {
+          "draw": 4,
+          "net_profit_usd": 10736.03,
+          "qini_gain_per_1k": 0.844302,
+          "targeted_share_pct": 6.44
+        },
+        {
+          "draw": 5,
+          "net_profit_usd": 14666.43,
+          "qini_gain_per_1k": 0.834085,
+          "targeted_share_pct": 6.39
+        }
+      ]
+    },
+    "holdout_sim_scale_factor": 13.982095
+  },
+  "governance": {
+    "rct_integrity": {
+      "total_rows": 13979592,
+      "srm_chi2_stat": 0.0,
+      "srm_p_value": 0.998924,
+      "srm_passed": true,
+      "max_abs_smd": 0.048836,
+      "all_covariates_balanced": true,
+      "propensity_auc_rct": 0.50811,
+      "propensity_p05": 0.84288,
+      "propensity_p95": 0.8653
+    },
+    "evidently_split_stability": {
+      "reference_rows": 100000,
+      "current_rows": 100000,
+      "monitored_columns": 12,
+      "drifted_columns_count": 0,
+      "drift_share_pct": 0.0,
+      "columns": [
+        {
+          "column": "f4",
+          "method": "Wasserstein distance (normed)",
+          "threshold": 0.1,
+          "stat_value": 0.00865,
+          "drifted": false,
+          "ref_mean": 10.3399,
+          "cur_mean": 10.3369
+        },
+        {
+          "column": "f1",
+          "method": "Wasserstein distance (normed)",
+          "threshold": 0.1,
+          "stat_value": 0.00754,
+          "drifted": false,
+          "ref_mean": 10.0707,
+          "cur_mean": 10.0698
+        },
+        {
+          "column": "f5",
+          "method": "Wasserstein distance (normed)",
+          "threshold": 0.1,
+          "stat_value": 0.00649,
+          "drifted": false,
+          "ref_mean": 4.0276,
+          "cur_mean": 4.0283
+        },
+        {
+          "column": "f7",
+          "method": "Wasserstein distance (normed)",
+          "threshold": 0.1,
+          "stat_value": 0.00516,
+          "drifted": false,
+          "ref_mean": 5.0973,
+          "cur_mean": 5.1033
+        },
+        {
+          "column": "f11",
+          "method": "Wasserstein distance (normed)",
+          "threshold": 0.1,
+          "stat_value": 0.00505,
+          "drifted": false,
+          "ref_mean": -0.171,
+          "cur_mean": -0.1709
+        },
+        {
+          "column": "f6",
+          "method": "Wasserstein distance (normed)",
+          "threshold": 0.1,
+          "stat_value": 0.00492,
+          "drifted": false,
+          "ref_mean": -4.1671,
+          "cur_mean": -4.1471
+        },
+        {
+          "column": "f10",
+          "method": "Wasserstein distance (normed)",
+          "threshold": 0.1,
+          "stat_value": 0.00487,
+          "drifted": false,
+          "ref_mean": 5.3334,
+          "cur_mean": 5.3326
+        },
+        {
+          "column": "f3",
+          "method": "Wasserstein distance (normed)",
+          "threshold": 0.1,
+          "stat_value": 0.00337,
+          "drifted": false,
+          "ref_mean": 4.1774,
+          "cur_mean": 4.1784
+        },
+        {
+          "column": "f8",
+          "method": "Wasserstein distance (normed)",
+          "threshold": 0.1,
+          "stat_value": 0.00329,
+          "drifted": false,
+          "ref_mean": 3.9337,
+          "cur_mean": 3.9339
+        },
+        {
+          "column": "f9",
+          "method": "Wasserstein distance (normed)",
+          "threshold": 0.1,
+          "stat_value": 0.00303,
+          "drifted": false,
+          "ref_mean": 16.0105,
+          "cur_mean": 16.0065
+        },
+        {
+          "column": "f0",
+          "method": "Wasserstein distance (normed)",
+          "threshold": 0.1,
+          "stat_value": 0.00227,
+          "drifted": false,
+          "ref_mean": 19.6421,
+          "cur_mean": 19.6301
+        },
+        {
+          "column": "f2",
+          "method": "Wasserstein distance (normed)",
+          "threshold": 0.1,
+          "stat_value": 0.00129,
+          "drifted": false,
+          "ref_mean": 8.4459,
+          "cur_mean": 8.4458
+        }
+      ]
+    },
+    "evidently_rtb_selection_bias": {
+      "reference_rows": 82006,
+      "current_rows": 3069,
+      "monitored_columns": 12,
+      "drifted_columns_count": 12,
+      "drift_share_pct": 100.0,
+      "columns": [
+        {
+          "column": "f3",
+          "method": "Wasserstein distance (normed)",
+          "threshold": 0.1,
+          "stat_value": 2.47233,
+          "drifted": true,
+          "ref_mean": 4.2776,
+          "cur_mean": 1.4169
+        },
+        {
+          "column": "f6",
+          "method": "Wasserstein distance (normed)",
+          "threshold": 0.1,
+          "stat_value": 1.64053,
+          "drifted": true,
+          "ref_mean": -3.9246,
+          "cur_mean": -11.0329
+        },
+        {
+          "column": "f5",
+          "method": "Wasserstein distance (normed)",
+          "threshold": 0.1,
+          "stat_value": 1.62578,
+          "drifted": true,
+          "ref_mean": 4.0507,
+          "cur_mean": 3.4797
+        },
+        {
+          "column": "f1",
+          "method": "Wasserstein distance (normed)",
+          "threshold": 0.1,
+          "stat_value": 1.54157,
+          "drifted": true,
+          "ref_mean": 10.0656,
+          "cur_mean": 10.1829
+        },
+        {
+          "column": "f9",
+          "method": "Wasserstein distance (normed)",
+          "threshold": 0.1,
+          "stat_value": 1.27931,
+          "drifted": true,
+          "ref_mean": 15.7426,
+          "cur_mean": 24.1997
+        },
+        {
+          "column": "f8",
+          "method": "Wasserstein distance (normed)",
+          "threshold": 0.1,
+          "stat_value": 1.25046,
+          "drifted": true,
+          "ref_mean": 3.9359,
+          "cur_mean": 3.8677
+        },
+        {
+          "column": "f4",
+          "method": "Wasserstein distance (normed)",
+          "threshold": 0.1,
+          "stat_value": 1.04781,
+          "drifted": true,
+          "ref_mean": 10.3289,
+          "cur_mean": 10.6415
+        },
+        {
+          "column": "f7",
+          "method": "Wasserstein distance (normed)",
+          "threshold": 0.1,
+          "stat_value": 0.92016,
+          "drifted": true,
+          "ref_mean": 5.0612,
+          "cur_mean": 6.1006
+        },
+        {
+          "column": "f11",
+          "method": "Wasserstein distance (normed)",
+          "threshold": 0.1,
+          "stat_value": 0.87958,
+          "drifted": true,
+          "ref_mean": -0.1705,
+          "cur_mean": -0.1874
+        },
+        {
+          "column": "f0",
+          "method": "Wasserstein distance (normed)",
+          "threshold": 0.1,
+          "stat_value": 0.74082,
+          "drifted": true,
+          "ref_mean": 19.7853,
+          "cur_mean": 15.9487
+        },
+        {
+          "column": "f10",
+          "method": "Wasserstein distance (normed)",
+          "threshold": 0.1,
+          "stat_value": 0.60731,
+          "drifted": true,
+          "ref_mean": 5.3305,
+          "cur_mean": 5.4288
+        },
+        {
+          "column": "f2",
+          "method": "Wasserstein distance (normed)",
+          "threshold": 0.1,
+          "stat_value": 0.22165,
+          "drifted": true,
+          "ref_mean": 8.4445,
+          "cur_mean": 8.4593
+        }
+      ]
+    }
+  }
+}
