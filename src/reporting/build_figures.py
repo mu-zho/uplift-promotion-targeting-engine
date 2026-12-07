@@ -48,7 +48,7 @@ def build_all_figures() -> list[str]:
 
     saved_paths: list[str] = []
 
-    # 1. Holdout IPW Qini Curves
+    # Holdout IPW Qini curves
     fig, ax = plt.subplots(figsize=(8.0, 4.7), dpi=300, facecolor=BG_WHITE)
     _apply_github_light_style(ax)
     conv_q = qini_df[qini_df["target"] == "conversion"]
@@ -101,7 +101,7 @@ def build_all_figures() -> list[str]:
     plt.close(fig)
     saved_paths.append(str(p1))
 
-    # 2. Policy Net Incremental Profit Comparison
+    # Policy net incremental profit comparison
     fig, ax = plt.subplots(figsize=(8.0, 4.7), dpi=300, facecolor=BG_WHITE)
     _apply_github_light_style(ax)
     policies = metrics["optimization"]["holdout_policies"]
@@ -163,7 +163,7 @@ def build_all_figures() -> list[str]:
     plt.close(fig)
     saved_paths.append(str(p2))
 
-    # 3. Single-Panel TreeSHAP CATE Drivers
+    # TreeSHAP CATE drivers
     fig, ax = plt.subplots(figsize=(7.6, 4.6), dpi=300, facecolor=BG_WHITE)
     _apply_github_light_style(ax)
     top_shap = shap_df.head(8).iloc[::-1]
@@ -181,7 +181,7 @@ def build_all_figures() -> list[str]:
     plt.close(fig)
     saved_paths.append(str(p3))
 
-    # 4. Single-Panel 4-Quadrant Persuasion Economics
+    # Persuasion economics quadrants
     fig, ax = plt.subplots(figsize=(7.6, 4.6), dpi=300, facecolor=BG_WHITE)
     _apply_github_light_style(ax)
     quad_rows = metrics["optimization"]["quadrant_breakdown"]
@@ -218,7 +218,7 @@ def build_all_figures() -> list[str]:
     plt.close(fig)
     saved_paths.append(str(p4))
 
-    # 5. Single-Panel Full 13.98M RCT Covariate Balance
+    # Full 13.98M RCT covariate balance
     fig, ax = plt.subplots(figsize=(7.6, 4.6), dpi=300, facecolor=BG_WHITE)
     _apply_github_light_style(ax)
     cov_sorted = cov_df.sort_values("abs_smd", ascending=True)
@@ -236,7 +236,7 @@ def build_all_figures() -> list[str]:
     plt.close(fig)
     saved_paths.append(str(p5))
 
-    # 6. Single-Panel Evidently RTB Selection Bias vs Split Stability
+    # Evidently RTB selection bias vs. split stability
     fig, ax = plt.subplots(figsize=(7.6, 4.6), dpi=300, facecolor=BG_WHITE)
     _apply_github_light_style(ax)
     drift_sorted = drift_df.sort_values("rtb_stat_value", ascending=True)

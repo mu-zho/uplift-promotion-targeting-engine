@@ -60,14 +60,14 @@ def run_full_rct_audit(cfg: dict[str, Any] | None = None) -> dict[str, Any]:
         con.execute(f"SET memory_limit='{data_cfg['duckdb_memory_limit']}';")
         con.execute(f"SET threads={int(data_cfg['duckdb_threads'])};")
 
-        # 1. Pandera sample contract check
+        # Validate sample schema with Pandera.
         sample_n = int(data_cfg["pandera_sample_rows"])
         sample_df = con.execute(
             f"SELECT * FROM read_parquet('{pq_sql}') USING SAMPLE {sample_n} ROWS (reservoir, 42)"
         ).df()
         validate_dataframe_contract(sample_df)
 
-        # 2. Exact full-population null, SRM, compliance, and ITT/LATE metrics
+        # Compute exact full-population null, SRM, compliance, and ITT/LATE metrics.
         null_exprs = ", ".join(
             f"SUM(CASE WHEN {c} IS NULL THEN 1 ELSE 0 END) AS null_{c}"
             for c in ["row_id", "split_id", *FEATURE_COLS, *BINARY_COLS]
@@ -117,7 +117,7 @@ def run_full_rct_audit(cfg: dict[str, Any] | None = None) -> dict[str, Any]:
         visit_itt = float(row["visit_rate_treated"] - row["visit_rate_control"])
         visit_late = visit_itt / compliance_rate
 
-        # 3. Exact 13.98M Covariate Balance (Standardized Mean Difference)
+        # Compute exact 13.98M standardized mean differences.
         smd_exprs = ", ".join(
             f"""
             AVG(CASE WHEN treatment = 1 THEN CAST({col} AS DOUBLE) END) AS mean1_{col},
@@ -149,7 +149,7 @@ def run_full_rct_audit(cfg: dict[str, Any] | None = None) -> dict[str, Any]:
             )
         max_abs_smd = max(item["abs_smd"] for item in smd_list)
 
-        # 4. Split reconciliation
+        # Reconcile pool split counts.
         split_df = con.execute(
             f"""
             SELECT

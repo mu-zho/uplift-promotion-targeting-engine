@@ -98,7 +98,7 @@ def run_governance_audit(cfg: dict[str, Any] | None = None) -> dict[str, Any]:
         con.execute(f"SET memory_limit='{data_cfg['duckdb_memory_limit']}';")
         con.execute(f"SET threads={int(data_cfg['duckdb_threads'])};")
 
-        # 1. Positivity / Propensity Overlap model: fit LogisticRegression on 300k Train, eval on 200k Holdout
+        # Fit propensity overlap model on 300k Train, score on 200k Holdout.
         tr_prop_df = con.execute(
             f"SELECT {feat_sql}, treatment FROM read_parquet('{train_pq.as_posix()}') USING SAMPLE 300000 ROWS (reservoir, 42)"
         ).df()
@@ -106,11 +106,11 @@ def run_governance_audit(cfg: dict[str, Any] | None = None) -> dict[str, Any]:
             f"SELECT {feat_sql}, treatment FROM read_parquet('{hold_pq.as_posix()}') USING SAMPLE 200000 ROWS (reservoir, 99)"
         ).df()
 
-        # 2. Split Stability sample: Train vs Holdout (100k each)
+        # Sample 100k Train vs. 100k Holdout for split stability.
         ref_split_df = tr_prop_df[FEATURE_COLS].iloc[:sample_n].copy()
         cur_split_df = ho_prop_df[FEATURE_COLS].iloc[:sample_n].copy()
 
-        # 3. RTB Selection-Bias sample: filter FIRST in subquery, then sample exact 100k per arm
+        # Filter inside subqueries before sampling so both RTB strata hold 100k rows.
         exp_df = con.execute(
             f"""
             SELECT * FROM (

@@ -238,7 +238,7 @@ def train_and_evaluate(cfg: dict[str, Any] | None = None) -> dict[str, Any]:
     r_params = dict(mod_cfg["r_learner_params"])
     early_cb = [lgb.early_stopping(stopping_rounds=30, verbose=False)]
 
-    # 1. Propensity Baseline P(conversion=1 | X)
+    # Propensity Baseline: P(conversion=1 | X).
     print("[train] Fitting 1/6 Propensity Baseline ...")
     prop_model = lgb.LGBMClassifier(**outcome_params)
     prop_model.fit(
@@ -251,7 +251,7 @@ def train_and_evaluate(cfg: dict[str, Any] | None = None) -> dict[str, Any]:
     prop_val = _predict_binary_proba(prop_model, x_val)
     val_scores["Propensity Baseline"] = prop_val
 
-    # 2. S-Learner
+    # S-Learner.
     print("[train] Fitting 2/6 S-Learner ...")
     xs_train = np.column_stack([x_train, t_train.astype(np.float32)])
     xs_val = np.column_stack([x_val, t_val.astype(np.float32)])
@@ -267,7 +267,7 @@ def train_and_evaluate(cfg: dict[str, Any] | None = None) -> dict[str, Any]:
     s_mu0_val, s_mu1_val = _predict_s_learner_arms(s_model, x_val)
     val_scores["S-Learner"] = s_mu1_val - s_mu0_val
 
-    # 3. T-Learner (mu1, mu0)
+    # T-Learner (mu1, mu0).
     print("[train] Fitting 3/6 T-Learner (mu1, mu0) ...")
     tr1 = t_train == 1
     tr0 = t_train == 0
@@ -292,7 +292,7 @@ def train_and_evaluate(cfg: dict[str, Any] | None = None) -> dict[str, Any]:
     mu0_val = _predict_binary_proba(mu0_model, x_val)
     val_scores["T-Learner"] = mu1_val - mu0_val
 
-    # 4. X-Learner
+    # X-Learner.
     print("[train] Fitting 4/6 X-Learner ...")
     mu0_on_tr1 = _predict_binary_proba(mu0_model, x_train[tr1])
     mu1_on_tr0 = _predict_binary_proba(mu1_model, x_train[tr0])
@@ -311,7 +311,7 @@ def train_and_evaluate(cfg: dict[str, Any] | None = None) -> dict[str, Any]:
     del mu0_on_tr1, mu1_on_tr0, d1_train, d0_train, d1_val, d0_val
     gc.collect()
 
-    # 5. Cross-Fitted 2-Fold DR-Learner
+    # Cross-fitted 2-fold DR-Learner.
     print("[train] Fitting 5/6 Cross-Fitted DR-Learner ...")
     strata_train = t_train * 2 + y_train.astype(np.int8)
     skf = StratifiedKFold(n_splits=2, shuffle=True, random_state=int(cfg["project"]["seed"]))
@@ -357,7 +357,7 @@ def train_and_evaluate(cfg: dict[str, Any] | None = None) -> dict[str, Any]:
     del mu1_oof, mu0_oof, phi_train, phi_val
     gc.collect()
 
-    # 6. Cross-Fitted Robinson Orthogonal R-Learner (Nie & Wager 2021)
+    # Cross-fitted Robinson orthogonal R-Learner (Nie & Wager 2021).
     print("[train] Fitting 6/6 Orthogonal R-Learner ...")
     res_t_tr = t_train.astype(np.float64) - e_train
     z_r_tr = ((y_train.astype(np.float64) - m_marg_oof) / res_t_tr).astype(np.float32)
