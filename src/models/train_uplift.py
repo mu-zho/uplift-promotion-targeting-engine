@@ -1,4 +1,4 @@
-"""Train LightGBM Causal Meta-Learner Suite, Distilled Policy Tree, TreeSHAP & export bundle."""
+"""Train 6-model LightGBM Causal Suite (incl. R-Learner), calibrate CATE, TreeSHAP & Policy Tree."""
 
 from __future__ import annotations
 
@@ -19,11 +19,15 @@ from sklearn.tree import DecisionTreeRegressor, export_text
 
 from src.features.build_dataset import FEATURE_COLS, assert_clean_feature_matrix
 from src.models.policy_optimizer import (
+    build_exact_holdout_bins,
+    build_propensity_frontier_bins,
     classify_persuasion_quadrants,
+    compute_binary_ece,
     compute_decile_calibration,
     compute_expected_promo_profit,
     compute_ipw_qini_curve,
     evaluate_policy_ipw,
+    evaluate_policy_on_bins,
     optimize_budget_constrained_policy,
     run_confounding_stress_test,
 )
@@ -50,17 +54,23 @@ def _predict_reg(model: lgb.LGBMRegressor, x: np.ndarray, chunk_size: int = 500_
     return out
 
 
-def _predict_s_learner(model: lgb.LGBMClassifier, x: np.ndarray, chunk_size: int = 400_000) -> np.ndarray:
-    """Compute S-Learner CATE f(x, 1) - f(x, 0) in chunks."""
+def _predict_s_learner_arms(
+    model: lgb.LGBMClassifier,
+    x: np.ndarray,
+    chunk_size: int = 400_000,
+) -> tuple[np.ndarray, np.ndarray]:
+    """Return (mu0_s, mu1_s) from S-Learner across counterfactual treatment arms."""
     n = len(x)
-    out = np.empty(n, dtype=np.float64)
+    mu0 = np.empty(n, dtype=np.float64)
+    mu1 = np.empty(n, dtype=np.float64)
     for start in range(0, n, chunk_size):
         end = min(n, start + chunk_size)
         xb = x[start:end]
         x1 = np.column_stack([xb, np.ones(len(xb), dtype=np.float32)])
         x0 = np.column_stack([xb, np.zeros(len(xb), dtype=np.float32)])
-        out[start:end] = model.predict_proba(x1)[:, 1] - model.predict_proba(x0)[:, 1]
-    return out
+        mu1[start:end] = model.predict_proba(x1)[:, 1]
+        mu0[start:end] = model.predict_proba(x0)[:, 1]
+    return mu0, mu1
 
 
 def _extract_policy_tree_rules(
@@ -78,8 +88,6 @@ def _extract_policy_tree_rules(
     tree_struct = tree.tree_
     leaf_ids_hold = tree.apply(x_hold)
     total_hold = len(x_hold)
-
-    # Walk tree to build clean human-readable path predicates per leaf
     leaf_rules: dict[int, str] = {}
 
     def _recurse(node_id: int, conditions: list[str]) -> None:
@@ -128,14 +136,27 @@ def _extract_policy_tree_rules(
     return df_rules, leaf_rules
 
 
+def _unpack_binary_shap(sv: Any) -> np.ndarray:
+    """Normalize TreeExplainer output for binary LightGBM across SHAP versions."""
+    if isinstance(sv, list):
+        return np.asarray(sv[1], dtype=np.float64)
+    arr = np.asarray(sv, dtype=np.float64)
+    if arr.ndim == 3:
+        return arr[:, :, 1]
+    return arr
+
+
 def _compute_cate_shap(
     winner_name: str,
     winner_models: dict[str, Any],
     x_sample: np.ndarray,
     e_train: float,
 ) -> pd.DataFrame:
-    """Compute additive TreeSHAP values for the winning CATE estimator."""
-    if winner_name == "dr_learner":
+    """Compute true causal CATE TreeSHAP attributions for the winning estimator."""
+    if winner_name == "r_learner":
+        explainer = shap.TreeExplainer(winner_models["tau_r"])
+        shap_vals = np.asarray(explainer.shap_values(x_sample), dtype=np.float64)
+    elif winner_name == "dr_learner":
         explainer = shap.TreeExplainer(winner_models["tau_dr"])
         shap_vals = np.asarray(explainer.shap_values(x_sample), dtype=np.float64)
     elif winner_name == "x_learner":
@@ -147,37 +168,37 @@ def _compute_cate_shap(
     elif winner_name == "t_learner":
         exp1 = shap.TreeExplainer(winner_models["mu1"])
         exp0 = shap.TreeExplainer(winner_models["mu0"])
-        sv1 = np.asarray(exp1.shap_values(x_sample), dtype=np.float64)
-        sv0 = np.asarray(exp0.shap_values(x_sample), dtype=np.float64)
-        if isinstance(sv1, list):
-            sv1 = sv1[1]
-        if isinstance(sv0, list):
-            sv0 = sv0[1]
+        sv1 = _unpack_binary_shap(exp1.shap_values(x_sample))
+        sv0 = _unpack_binary_shap(exp0.shap_values(x_sample))
         shap_vals = sv1 - sv0
     else:
+        # True S-Learner CATE SHAP: phi_j(X, T=1) - phi_j(X, T=0) isolating treatment heterogeneity
         exp = shap.TreeExplainer(winner_models["s_model"])
-        xs = np.column_stack([x_sample, np.ones(len(x_sample), dtype=np.float32)])
-        sv = np.asarray(exp.shap_values(xs), dtype=np.float64)
-        if isinstance(sv, list):
-            sv = sv[1]
-        shap_vals = sv[:, :-1]
+        xs1 = np.column_stack([x_sample, np.ones(len(x_sample), dtype=np.float32)])
+        xs0 = np.column_stack([x_sample, np.zeros(len(x_sample), dtype=np.float32)])
+        sv1 = _unpack_binary_shap(exp.shap_values(xs1))
+        sv0 = _unpack_binary_shap(exp.shap_values(xs0))
+        shap_vals = sv1[:, :-1] - sv0[:, :-1]
 
     mean_abs = np.mean(np.abs(shap_vals), axis=0)
     mean_signed = np.mean(shap_vals, axis=0)
     total_abs = float(np.sum(mean_abs)) or 1.0
-    shap_df = pd.DataFrame(
-        {
-            "feature": FEATURE_COLS,
-            "mean_abs_shap": np.round(mean_abs, 6),
-            "share_pct": np.round(mean_abs / total_abs * 100.0, 2),
-            "mean_signed_shap": np.round(mean_signed, 6),
-        }
-    ).sort_values("mean_abs_shap", ascending=False).reset_index(drop=True)
-    return shap_df
+    return (
+        pd.DataFrame(
+            {
+                "feature": FEATURE_COLS,
+                "mean_abs_shap": np.round(mean_abs, 6),
+                "share_pct": np.round(mean_abs / total_abs * 100.0, 2),
+                "mean_signed_shap": np.round(mean_signed, 6),
+            }
+        )
+        .sort_values("mean_abs_shap", ascending=False)
+        .reset_index(drop=True)
+    )
 
 
 def train_and_evaluate(cfg: dict[str, Any] | None = None) -> dict[str, Any]:
-    """Train causal meta-learners, select winner on Validation, evaluate Holdout, and save bundle."""
+    """Train 6-model causal suite, calibrate on Val, evaluate Holdout, and export bundle."""
     t0_wall = time.time()
     cfg = cfg or load_config()
     data_cfg = cfg["data"]
@@ -191,7 +212,6 @@ def train_and_evaluate(cfg: dict[str, Any] | None = None) -> dict[str, Any]:
     mlflow.set_tracking_uri(cfg["paths"]["mlflow_tracking_uri"])
     mlflow.set_experiment(cfg["paths"]["mlflow_experiment"])
 
-    # Load Train & Validation into compact float32/int8 arrays
     print("[train] Loading train_3m & val_1m ...")
     train_pl = pl.read_parquet(resolve_path(data_cfg["train_parquet_path"]))
     val_pl = pl.read_parquet(resolve_path(data_cfg["val_parquet_path"]))
@@ -215,10 +235,11 @@ def train_and_evaluate(cfg: dict[str, Any] | None = None) -> dict[str, Any]:
 
     outcome_params = dict(mod_cfg["lgbm_outcome_params"])
     cate_params = dict(mod_cfg["lgbm_cate_params"])
-    early_cb = [lgb.early_stopping(stopping_rounds=25, verbose=False)]
+    r_params = dict(mod_cfg["r_learner_params"])
+    early_cb = [lgb.early_stopping(stopping_rounds=30, verbose=False)]
 
     # 1. Propensity Baseline P(conversion=1 | X)
-    print("[train] Fitting 1/5 Propensity Baseline ...")
+    print("[train] Fitting 1/6 Propensity Baseline ...")
     prop_model = lgb.LGBMClassifier(**outcome_params)
     prop_model.fit(
         x_train,
@@ -227,10 +248,11 @@ def train_and_evaluate(cfg: dict[str, Any] | None = None) -> dict[str, Any]:
         callbacks=early_cb,
     )
     val_scores: dict[str, np.ndarray] = {}
-    val_scores["Propensity Baseline"] = _predict_binary_proba(prop_model, x_val)
+    prop_val = _predict_binary_proba(prop_model, x_val)
+    val_scores["Propensity Baseline"] = prop_val
 
     # 2. S-Learner
-    print("[train] Fitting 2/5 S-Learner ...")
+    print("[train] Fitting 2/6 S-Learner ...")
     xs_train = np.column_stack([x_train, t_train.astype(np.float32)])
     xs_val = np.column_stack([x_val, t_val.astype(np.float32)])
     s_model = lgb.LGBMClassifier(**outcome_params)
@@ -242,10 +264,11 @@ def train_and_evaluate(cfg: dict[str, Any] | None = None) -> dict[str, Any]:
     )
     del xs_train, xs_val
     gc.collect()
-    val_scores["S-Learner"] = _predict_s_learner(s_model, x_val)
+    s_mu0_val, s_mu1_val = _predict_s_learner_arms(s_model, x_val)
+    val_scores["S-Learner"] = s_mu1_val - s_mu0_val
 
     # 3. T-Learner (mu1, mu0)
-    print("[train] Fitting 3/5 T-Learner (mu1, mu0) ...")
+    print("[train] Fitting 3/6 T-Learner (mu1, mu0) ...")
     tr1 = t_train == 1
     tr0 = t_train == 0
     va1 = t_val == 1
@@ -270,12 +293,11 @@ def train_and_evaluate(cfg: dict[str, Any] | None = None) -> dict[str, Any]:
     val_scores["T-Learner"] = mu1_val - mu0_val
 
     # 4. X-Learner
-    print("[train] Fitting 4/5 X-Learner ...")
+    print("[train] Fitting 4/6 X-Learner ...")
     mu0_on_tr1 = _predict_binary_proba(mu0_model, x_train[tr1])
     mu1_on_tr0 = _predict_binary_proba(mu1_model, x_train[tr0])
     d1_train = (y_train[tr1] - mu0_on_tr1).astype(np.float32)
     d0_train = (mu1_on_tr0 - y_train[tr0]).astype(np.float32)
-
     d1_val = (y_val[va1] - mu0_val[va1]).astype(np.float32)
     d0_val = (mu1_val[va0] - y_val[va0]).astype(np.float32)
 
@@ -289,26 +311,30 @@ def train_and_evaluate(cfg: dict[str, Any] | None = None) -> dict[str, Any]:
     del mu0_on_tr1, mu1_on_tr0, d1_train, d0_train, d1_val, d0_val
     gc.collect()
 
-    # 5. Cross-Fitted 2-Fold DR-Learner (Neyman-orthogonal AIPW pseudo-outcomes)
-    print("[train] Fitting 5/5 Cross-Fitted DR-Learner ...")
+    # 5. Cross-Fitted 2-Fold DR-Learner
+    print("[train] Fitting 5/6 Cross-Fitted DR-Learner ...")
     strata_train = t_train * 2 + y_train.astype(np.int8)
     skf = StratifiedKFold(n_splits=2, shuffle=True, random_state=int(cfg["project"]["seed"]))
     mu1_oof = np.empty(len(x_train), dtype=np.float64)
     mu0_oof = np.empty(len(x_train), dtype=np.float64)
+    m_marg_oof = np.empty(len(x_train), dtype=np.float64)
 
     oof_params = dict(outcome_params)
-    oof_params["n_estimators"] = 160
+    oof_params["n_estimators"] = 220
     for fold_idx, (fit_idx, oof_idx) in enumerate(skf.split(x_train, strata_train), start=1):
-        print(f"[train]   DR-Learner cross-fit fold {fold_idx}/2 ...")
+        print(f"[train]   Cross-fitting fold {fold_idx}/2 ...")
         f_t1 = t_train[fit_idx] == 1
         f_t0 = t_train[fit_idx] == 0
         m1_f = lgb.LGBMClassifier(**oof_params)
         m1_f.fit(x_train[fit_idx][f_t1], y_train[fit_idx][f_t1].astype(np.int8))
         m0_f = lgb.LGBMClassifier(**oof_params)
         m0_f.fit(x_train[fit_idx][f_t0], y_train[fit_idx][f_t0].astype(np.int8))
+        mm_f = lgb.LGBMClassifier(**oof_params)
+        mm_f.fit(x_train[fit_idx], y_train[fit_idx].astype(np.int8))
         mu1_oof[oof_idx] = _predict_binary_proba(m1_f, x_train[oof_idx])
         mu0_oof[oof_idx] = _predict_binary_proba(m0_f, x_train[oof_idx])
-        del m1_f, m0_f
+        m_marg_oof[oof_idx] = _predict_binary_proba(mm_f, x_train[oof_idx])
+        del m1_f, m0_f, mm_f
         gc.collect()
 
     phi_train = (
@@ -331,30 +357,98 @@ def train_and_evaluate(cfg: dict[str, Any] | None = None) -> dict[str, Any]:
     del mu1_oof, mu0_oof, phi_train, phi_val
     gc.collect()
 
-    # Model selection strictly on Validation IPW Qini
+    # 6. Cross-Fitted Robinson Orthogonal R-Learner (Nie & Wager 2021)
+    print("[train] Fitting 6/6 Orthogonal R-Learner ...")
+    res_t_tr = t_train.astype(np.float64) - e_train
+    z_r_tr = ((y_train.astype(np.float64) - m_marg_oof) / res_t_tr).astype(np.float32)
+    w_r_tr = (res_t_tr ** 2).astype(np.float32)
+
+    res_t_va = t_val.astype(np.float64) - e_val
+    z_r_va = ((y_val.astype(np.float64) - prop_val) / res_t_va).astype(np.float32)
+    w_r_va = (res_t_va ** 2).astype(np.float32)
+
+    tau_r_reg = lgb.LGBMRegressor(**r_params)
+    tau_r_reg.fit(
+        x_train,
+        z_r_tr,
+        sample_weight=w_r_tr,
+        eval_set=[(x_val, z_r_va)],
+        eval_sample_weight=[w_r_va],
+        callbacks=early_cb,
+    )
+    val_scores["R-Learner"] = _predict_reg(tau_r_reg, x_val)
+    del m_marg_oof, res_t_tr, z_r_tr, w_r_tr, res_t_va, z_r_va, w_r_va
+    gc.collect()
+
+    # Model selection strictly on calibrated Validation Net Profit gated by Validation Qini >= Propensity
+    base_econ = econ_cfg["base_case"]
+    mv = float(base_econ["margin_v"])
+    dd = float(base_econ["discount_d"])
+    cc = float(base_econ["ad_cost_c"])
+    ate_val_ipw = float(np.mean(y_val[va1]) - np.mean(y_val[va0]))
+
     val_benchmark: dict[str, dict[str, Any]] = {}
-    candidate_keys = ["S-Learner", "T-Learner", "X-Learner", "DR-Learner"]
+    candidate_keys = ["S-Learner", "T-Learner", "X-Learner", "DR-Learner", "R-Learner"]
     for name, sc in val_scores.items():
         q_res = compute_ipw_qini_curve(y_val, t_val, sc, propensity=e_val, n_bins=100)
+        if name == "Propensity Baseline":
+            sel_val_m = sc >= float(np.quantile(sc, 0.80))
+            prof_raw_m = evaluate_policy_ipw(y_val, t_val, sel_val_m, mv, dd, cc, propensity=e_val, n_bootstrap=0)
+            best_eval_m = prof_raw_m
+            raw_profit_usd = float(prof_raw_m["realized_net_profit_usd"])
+            adopted_scale_m = 1.0
+        else:
+            mu0_val_m = s_mu0_val if name == "S-Learner" else mu0_val
+            sel_raw_m = optimize_budget_constrained_policy(sc, np.clip(mu0_val_m + sc, 0.0, 1.0), mv, dd, cc)
+            prof_raw_m = evaluate_policy_ipw(y_val, t_val, sel_raw_m, mv, dd, cc, propensity=e_val, n_bootstrap=0)
+            raw_profit_usd = float(prof_raw_m["realized_net_profit_usd"])
+
+            cand_scale_m = float(np.clip(ate_val_ipw / max(float(np.mean(sc)), 1e-6), 0.75, 1.50))
+            sc_scaled_m = sc * cand_scale_m
+            sel_scaled_m = optimize_budget_constrained_policy(
+                sc_scaled_m, np.clip(mu0_val_m + sc_scaled_m, 0.0, 1.0), mv, dd, cc
+            )
+            prof_scaled_m = evaluate_policy_ipw(
+                y_val, t_val, sel_scaled_m, mv, dd, cc, propensity=e_val, n_bootstrap=0
+            )
+            if float(prof_scaled_m["realized_net_profit_usd"]) > raw_profit_usd:
+                adopted_scale_m = cand_scale_m
+                best_eval_m = prof_scaled_m
+            else:
+                adopted_scale_m = 1.0
+                best_eval_m = prof_raw_m
+
         val_benchmark[name] = {
             "qini_gain_per_1k": q_res["qini_gain_per_1k"],
             "auuc_per_1k": q_res["auuc_per_1k"],
             "qini_coeff": q_res["qini_coeff"],
             "uplift_at_10pct_bps": q_res["uplift_at_10pct_bps"],
             "uplift_at_20pct_bps": q_res["uplift_at_20pct_bps"],
+            "val_raw_profit_usd": round(raw_profit_usd, 2),
+            "val_base_profit_usd": best_eval_m["realized_net_profit_usd"],
+            "val_base_roi_pct": best_eval_m["incremental_roi_pct"],
+            "val_cate_scale": round(adopted_scale_m, 4),
         }
         with mlflow.start_run(run_name=f"val_{name.lower().replace(' ', '_')}"):
             mlflow.log_params({"model": name, "train_rows": len(x_train), "val_rows": len(x_val)})
             mlflow.log_metrics(val_benchmark[name])
 
-    winner_display = max(candidate_keys, key=lambda k: val_benchmark[k]["qini_gain_per_1k"])
+    prop_val_qini = val_benchmark["Propensity Baseline"]["qini_gain_per_1k"]
+    ranked_candidates = [k for k in candidate_keys if val_benchmark[k]["qini_gain_per_1k"] >= prop_val_qini]
+    pool = ranked_candidates if ranked_candidates else candidate_keys
+    winner_display = max(pool, key=lambda k: val_benchmark[k]["val_base_profit_usd"])
     winner_code = winner_display.lower().replace("-", "_")
-    print(f"[train] Validation Winner: {winner_display} (Qini={val_benchmark[winner_display]['qini_gain_per_1k']:.4f}/1k)")
+    cate_cal_scale = float(val_benchmark[winner_display]["val_cate_scale"])
+    print(
+        f"[train] Validation Winner: {winner_display} "
+        f"(Val Calibrated Profit=${val_benchmark[winner_display]['val_base_profit_usd']:,.0f}, "
+        f"Val Qini={val_benchmark[winner_display]['qini_gain_per_1k']:.4f}/1k, scale={cate_cal_scale:.4f})"
+    )
 
     # Secondary Funnel Diagnostic: Visit T-Learner (4.7% rate)
     print("[train] Fitting secondary Visit funnel diagnostic (T-Learner) ...")
     visit_params = dict(outcome_params)
-    visit_params["n_estimators"] = 160
+    visit_params["n_estimators"] = 200
     v_mu1 = lgb.LGBMClassifier(**visit_params)
     v_mu1.fit(
         x_train[tr1],
@@ -370,27 +464,30 @@ def train_and_evaluate(cfg: dict[str, Any] | None = None) -> dict[str, Any]:
         callbacks=early_cb,
     )
 
-    # Distill interpretable Policy Tree on Train predicting Base-Case Profit
-    base_econ = econ_cfg["base_case"]
+    # Distill interpretable Policy Tree on Train predicting calibrated Base-Case Profit
     print("[train] Fitting Distilled Policy Tree on Train ...")
-    mu1_train = _predict_binary_proba(mu1_model, x_train)
-    mu0_train = _predict_binary_proba(mu0_model, x_train)
-    if winner_code == "dr_learner":
-        tau_train_win = _predict_reg(tau_dr_reg, x_train)
+    if winner_code == "s_learner":
+        mu0_train_base, mu1_train_s = _predict_s_learner_arms(s_model, x_train)
+        tau_train_raw = mu1_train_s - mu0_train_base
+    elif winner_code == "r_learner":
+        mu0_train_base = _predict_binary_proba(mu0_model, x_train)
+        tau_train_raw = _predict_reg(tau_r_reg, x_train)
+    elif winner_code == "dr_learner":
+        mu0_train_base = _predict_binary_proba(mu0_model, x_train)
+        tau_train_raw = _predict_reg(tau_dr_reg, x_train)
     elif winner_code == "x_learner":
-        tau_train_win = e_train * _predict_reg(tau0_reg, x_train) + (1.0 - e_train) * _predict_reg(tau1_reg, x_train)
-    elif winner_code == "t_learner":
-        tau_train_win = mu1_train - mu0_train
+        mu0_train_base = _predict_binary_proba(mu0_model, x_train)
+        tau_train_raw = e_train * _predict_reg(tau0_reg, x_train) + (1.0 - e_train) * _predict_reg(tau1_reg, x_train)
     else:
-        tau_train_win = _predict_s_learner(s_model, x_train)
+        mu0_train_base = _predict_binary_proba(mu0_model, x_train)
+        tau_train_raw = _predict_binary_proba(mu1_model, x_train) - mu0_train_base
 
-    mu0_p75_cutoff = float(np.quantile(mu0_train, 0.75))
+    tau_train_cal = tau_train_raw * cate_cal_scale
+    mu1_train_consistent = np.clip(mu0_train_base + tau_train_cal, 0.0, 1.0)
+    mu0_p75_cutoff = float(np.quantile(mu0_train_base, 0.75))
+
     train_expected_profit = compute_expected_promo_profit(
-        tau_train_win,
-        mu1_train,
-        float(base_econ["margin_v"]),
-        float(base_econ["discount_d"]),
-        float(base_econ["ad_cost_c"]),
+        tau_train_cal, mu1_train_consistent, mv, dd, cc
     )
     pt_cfg = mod_cfg["policy_tree"]
     policy_tree = DecisionTreeRegressor(
@@ -401,7 +498,6 @@ def train_and_evaluate(cfg: dict[str, Any] | None = None) -> dict[str, Any]:
     policy_tree.fit(x_train, train_expected_profit)
     tree_text = export_text(policy_tree, feature_names=FEATURE_COLS)
 
-    # Save Train feature summary stats before freeing Train arrays
     feature_stats = {
         col: {
             "median": float(np.median(x_train[:, i])),
@@ -413,12 +509,12 @@ def train_and_evaluate(cfg: dict[str, Any] | None = None) -> dict[str, Any]:
         for i, col in enumerate(FEATURE_COLS)
     }
 
-    del x_train, y_train, v_train, t_train, mu1_train, mu0_train, tau_train_win, train_expected_profit
-    del x_val, y_val, v_val, t_val, mu1_val, mu0_val, val_scores
+    del x_train, y_train, v_train, t_train, mu0_train_base, mu1_train_consistent, tau_train_raw, tau_train_cal, train_expected_profit
+    del x_val, y_val, v_val, t_val, mu1_val, mu0_val, s_mu0_val, s_mu1_val, prop_val, val_scores
     gc.collect()
 
     # Load full unseen Holdout (~2.80M rows)
-    print("[train] Evaluating all 5 models + Policy Tree on full ~2.80M Holdout ...")
+    print("[train] Evaluating all 6 models + Policy Tree on full ~2.80M Holdout ...")
     hold_pl = pl.read_parquet(resolve_path(data_cfg["holdout_parquet_path"]))
     x_hold = hold_pl.select(FEATURE_COLS).to_numpy().astype(np.float32, copy=False)
     y_hold = hold_pl["conversion"].to_numpy().astype(np.float64, copy=False)
@@ -429,19 +525,30 @@ def train_and_evaluate(cfg: dict[str, Any] | None = None) -> dict[str, Any]:
     gc.collect()
 
     e_hold = float(np.mean(t_hold))
-    mu1_hold = _predict_binary_proba(mu1_model, x_hold)
-    mu0_hold = _predict_binary_proba(mu0_model, x_hold)
+    mu1_t_hold = _predict_binary_proba(mu1_model, x_hold)
+    mu0_t_hold = _predict_binary_proba(mu0_model, x_hold)
+    s_mu0_hold, s_mu1_hold = _predict_s_learner_arms(s_model, x_hold)
 
     hold_scores: dict[str, np.ndarray] = {
         "Propensity Baseline": _predict_binary_proba(prop_model, x_hold),
-        "S-Learner": _predict_s_learner(s_model, x_hold),
-        "T-Learner": mu1_hold - mu0_hold,
+        "S-Learner": s_mu1_hold - s_mu0_hold,
+        "T-Learner": mu1_t_hold - mu0_t_hold,
         "X-Learner": e_train * _predict_reg(tau0_reg, x_hold) + (1.0 - e_train) * _predict_reg(tau1_reg, x_hold),
         "DR-Learner": _predict_reg(tau_dr_reg, x_hold),
+        "R-Learner": _predict_reg(tau_r_reg, x_hold),
     }
-    tau_win_hold = hold_scores[winner_display]
+
+    tau_win_hold = hold_scores[winner_display] * cate_cal_scale
+    mu0_hold = s_mu0_hold if winner_code == "s_learner" else mu0_t_hold
+    mu1_hold = np.clip(mu0_hold + tau_win_hold, 0.0, 1.0)
     tau_prop_hold = hold_scores["Propensity Baseline"]
     tau_tree_hold = policy_tree.predict(x_hold)
+
+    # Probability calibration Brier & ECE on Holdout arms
+    h1_mask = t_hold == 1
+    h0_mask = t_hold == 0
+    brier_mu1, ece_mu1 = compute_binary_ece(y_hold[h1_mask], mu1_hold[h1_mask])
+    brier_mu0, ece_mu0 = compute_binary_ece(y_hold[h0_mask], mu0_hold[h0_mask])
 
     # Conversion Qini curves on full Holdout
     qini_rows: list[dict[str, Any]] = []
@@ -490,7 +597,7 @@ def train_and_evaluate(cfg: dict[str, Any] | None = None) -> dict[str, Any]:
             )
     pd.DataFrame(qini_rows).to_parquet(app_data_dir / "qini_curves.parquet", index=False)
 
-    # Decile calibration (Conversion & Visit)
+    # Decile calibration
     decile_df = compute_decile_calibration(
         y_hold,
         t_hold,
@@ -505,16 +612,11 @@ def train_and_evaluate(cfg: dict[str, Any] | None = None) -> dict[str, Any]:
     calib_corr = float(np.corrcoef(decile_df["observed_uplift_bps"], decile_df["predicted_cate_bps"])[0, 1])
 
     # Persuasion Quadrants & Base-Case Decision Optimization
-    mv = float(base_econ["margin_v"])
-    dd = float(base_econ["discount_d"])
-    cc = float(base_econ["ad_cost_c"])
-
     base_exp_profit = compute_expected_promo_profit(tau_win_hold, mu1_hold, mv, dd, cc)
     quadrants_hold = classify_persuasion_quadrants(
         tau_win_hold, mu0_hold, base_exp_profit, mu0_sure_thing_cutoff=mu0_p75_cutoff
     )
 
-    # Policy masks on Holdout
     n_hold = len(y_hold)
     mask_blanket = np.ones(n_hold, dtype=bool)
     prop_cutoff = float(np.quantile(tau_prop_hold, 0.80))
@@ -544,7 +646,6 @@ def train_and_evaluate(cfg: dict[str, Any] | None = None) -> dict[str, Any]:
             n_bootstrap=0,
         )
 
-    # Quadrant summary table
     quadrant_summary: list[dict[str, Any]] = []
     for qname in ["Persuadables", "Sure Things", "Lost Causes", "Sleeping Dogs"]:
         qmask = quadrants_hold == qname
@@ -564,7 +665,6 @@ def train_and_evaluate(cfg: dict[str, Any] | None = None) -> dict[str, Any]:
             }
         )
 
-    # 3+ Scenario Financial Sensitivity
     sensitivity_rows: list[dict[str, Any]] = []
     for sc in econ_cfg["scenarios"]:
         s_mv = float(sc["margin_v"])
@@ -597,46 +697,59 @@ def train_and_evaluate(cfg: dict[str, Any] | None = None) -> dict[str, Any]:
             }
         )
 
-    # Policy tree leaf rules on Holdout
     rules_df, leaf_rules_map = _extract_policy_tree_rules(
         policy_tree, FEATURE_COLS, x_hold, y_hold, t_hold, e_hold, mv, dd, cc
     )
     rules_df.to_parquet(app_data_dir / "policy_tree_rules.parquet", index=False)
 
-    # Confounding & Margin Stress Test (on deterministic 200k stratified Holdout sample for fast runtime)
-    rng = np.random.default_rng(int(cfg["project"]["seed"]))
-    sim_n = min(int(mod_cfg["dashboard_sim_rows"]), n_hold)
-    sim_idx = np.sort(rng.choice(n_hold, size=sim_n, replace=False))
+    # Intact full 2.80M Holdout Stress Test (score perturbations evaluated on unconfounded Holdout)
+    print("[train] Running intact 2.80M Holdout score-noise & confounding stress test ...")
     stress_test = run_confounding_stress_test(
-        y_hold[sim_idx],
-        t_hold[sim_idx],
-        tau_win_hold[sim_idx],
-        mu1_hold[sim_idx],
-        mu0_hold[sim_idx],
+        y_hold,
+        t_hold,
+        tau_win_hold,
+        mu1_hold,
         mv,
         dd,
         cc,
+        propensity=e_hold,
         n_draws=int(cfg["governance"]["confounding_draws"]),
         seed=int(cfg["project"]["seed"]),
     )
 
-    # Save compact 200k Holdout simulator artifact
-    sim_df = pd.DataFrame(
-        {
-            "treatment": t_hold[sim_idx].astype(np.int8),
-            "conversion": y_hold[sim_idx].astype(np.int8),
-            "visit": v_hold[sim_idx].astype(np.int8),
-            "exposure": exp_hold[sim_idx].astype(np.int8),
-            "mu0": mu0_hold[sim_idx].astype(np.float32),
-            "mu1": mu1_hold[sim_idx].astype(np.float32),
-            "tau_win": tau_win_hold[sim_idx].astype(np.float32),
-            "tau_prop": tau_prop_hold[sim_idx].astype(np.float32),
-            "tau_tree": tau_tree_hold[sim_idx].astype(np.float32),
-        }
+    # Save exact full-Holdout 2D policy grid & 100-bin propensity frontier (replaces noisy 200k sim!)
+    print("[train] Building exact full-2.80M Holdout 2D simulator bins ...")
+    bins_2d = build_exact_holdout_bins(
+        y_hold,
+        t_hold,
+        tau_win_hold,
+        mu1_hold,
+        mu0_hold,
+        n_tau_bins=60,
+        n_mu1_bins=25,
+        base_margin_v=mv,
+        base_discount_d=dd,
+        base_ad_cost_c=cc,
     )
-    sim_df.to_parquet(app_data_dir / "holdout_sim_200k.parquet", index=False)
+    bins_2d.to_parquet(app_data_dir / "holdout_policy_bins.parquet", index=False)
+    prop_bins = build_propensity_frontier_bins(y_hold, t_hold, tau_prop_hold, n_bins=100)
+    prop_bins.to_parquet(app_data_dir / "propensity_frontier_bins.parquet", index=False)
+    bin_eval_base = evaluate_policy_on_bins(
+        bins_2d, mv, dd, cc, propensity_e=e_hold, mu0_sure_thing_cutoff=mu0_p75_cutoff
+    )
+    exact_base_prof = float(policy_comparison["Cannibalization-Aware Optimizer"]["realized_net_profit_usd"])
+    bin_parity_err_pct = abs(bin_eval_base["realized_net_profit_usd"] - exact_base_prof) / max(1.0, abs(exact_base_prof)) * 100.0
+    print(
+        f"[train] 2D Holdout Bins ({len(bins_2d)} cells): bin_profit=${bin_eval_base['realized_net_profit_usd']:,.2f} "
+        f"vs exact=${exact_base_prof:,.2f} (parity err={bin_parity_err_pct:.2f}%)"
+    )
 
-    # Save 200 diverse Holdout user profiles across all 4 quadrants for Tab 3 live user scorer
+    old_sim_path = app_data_dir / "holdout_sim_200k.parquet"
+    if old_sim_path.exists():
+        old_sim_path.unlink()
+
+    # Save 200 diverse Holdout user profiles across all 4 quadrants
+    rng = np.random.default_rng(int(cfg["project"]["seed"]))
     profile_rows: list[dict[str, Any]] = []
     for qname in ["Persuadables", "Sure Things", "Lost Causes", "Sleeping Dogs"]:
         q_indices = np.flatnonzero(quadrants_hold == qname)
@@ -654,12 +767,14 @@ def train_and_evaluate(cfg: dict[str, Any] | None = None) -> dict[str, Any]:
             profile_rows.append(row_p)
     pd.DataFrame(profile_rows).to_parquet(app_data_dir / "user_profiles_sample.parquet", index=False)
 
-    # TreeSHAP global CATE importance
-    print("[train] Computing TreeSHAP CATE feature drivers ...")
+    # True CATE TreeSHAP global importance
+    print("[train] Computing true CATE TreeSHAP feature drivers ...")
     shap_n = min(int(mod_cfg["shap_sample_rows"]), n_hold)
     shap_idx = rng.choice(n_hold, size=shap_n, replace=False)
     winner_models: dict[str, Any]
-    if winner_code == "dr_learner":
+    if winner_code == "r_learner":
+        winner_models = {"tau_r": tau_r_reg}
+    elif winner_code == "dr_learner":
         winner_models = {"tau_dr": tau_dr_reg}
     elif winner_code == "x_learner":
         winner_models = {"tau1": tau1_reg, "tau0": tau0_reg}
@@ -671,13 +786,13 @@ def train_and_evaluate(cfg: dict[str, Any] | None = None) -> dict[str, Any]:
     shap_df = _compute_cate_shap(winner_code, winner_models, x_hold[shap_idx], e_train)
     shap_df.to_parquet(app_data_dir / "global_shap_cate.parquet", index=False)
 
-    # Serialize compact runtime bundle <= 5 MB
     bundle_payload = {
         "winner_name": winner_display,
         "winner_code": winner_code,
         "winner_models": winner_models,
         "mu1_model": mu1_model,
         "mu0_model": mu0_model,
+        "cate_cal_scale": round(cate_cal_scale, 6),
         "policy_tree": policy_tree,
         "leaf_rules": leaf_rules_map,
         "feature_cols": FEATURE_COLS,
@@ -693,7 +808,14 @@ def train_and_evaluate(cfg: dict[str, Any] | None = None) -> dict[str, Any]:
     print(f"[train] Saved {bundle_path} ({bundle_mb:.2f} MB)")
 
     with mlflow.start_run(run_name=f"holdout_winner_{winner_code}"):
-        mlflow.log_params({"winner": winner_display, "holdout_rows": n_hold, "bundle_mb": round(bundle_mb, 3)})
+        mlflow.log_params(
+            {
+                "winner": winner_display,
+                "holdout_rows": n_hold,
+                "bundle_mb": round(bundle_mb, 3),
+                "cate_cal_scale": round(cate_cal_scale, 4),
+            }
+        )
         mlflow.log_metrics(
             {
                 "holdout_qini_gain_per_1k": holdout_models_summary[winner_display]["qini_gain_per_1k"],
@@ -710,10 +832,17 @@ def train_and_evaluate(cfg: dict[str, Any] | None = None) -> dict[str, Any]:
     modeling_summary = {
         "winner_model": winner_display,
         "winner_code": winner_code,
+        "cate_cal_scale": round(cate_cal_scale, 4),
         "train_rows": int(cfg["data"]["train_sample_rows"]),
         "val_rows": int(cfg["data"]["val_sample_rows"]),
         "holdout_rows": int(n_hold),
         "bundle_size_mb": round(bundle_mb, 3),
+        "probability_calibration": {
+            "mu1_holdout_brier": brier_mu1,
+            "mu1_holdout_ece": ece_mu1,
+            "mu0_holdout_brier": brier_mu0,
+            "mu0_holdout_ece": ece_mu0,
+        },
         "validation_benchmark": val_benchmark,
         "holdout_benchmark": holdout_models_summary,
         "visit_funnel_diagnostic": {
@@ -752,7 +881,8 @@ def train_and_evaluate(cfg: dict[str, Any] | None = None) -> dict[str, Any]:
         "quadrant_breakdown": quadrant_summary,
         "sensitivity_scenarios": sensitivity_rows,
         "confounding_stress_test": stress_test,
-        "holdout_sim_scale_factor": round(float(n_hold) / float(sim_n), 6),
+        "holdout_bins_count": int(len(bins_2d)),
+        "holdout_bins_parity_error_pct": round(float(bin_parity_err_pct), 3),
     }
 
     update_metrics_summary("modeling", modeling_summary)

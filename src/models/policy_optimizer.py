@@ -12,6 +12,25 @@ import numpy as np
 import pandas as pd
 
 
+def compute_binary_ece(y_true: np.ndarray, y_prob: np.ndarray, n_bins: int = 10) -> tuple[float, float]:
+    """Compute (Brier score, Expected Calibration Error) for binary probability estimates."""
+    y_arr = np.asarray(y_true, dtype=np.float64)
+    p_arr = np.clip(np.asarray(y_prob, dtype=np.float64), 0.0, 1.0)
+    brier = float(np.mean((y_arr - p_arr) ** 2))
+    edges = np.linspace(0.0, 1.0, n_bins + 1)
+    ece = 0.0
+    n = max(1, len(y_arr))
+    for i in range(n_bins):
+        if i == 0:
+            mask = (p_arr >= edges[i]) & (p_arr <= edges[i + 1])
+        else:
+            mask = (p_arr > edges[i]) & (p_arr <= edges[i + 1])
+        cnt = int(np.sum(mask))
+        if cnt > 0:
+            ece += (cnt / n) * abs(float(np.mean(y_arr[mask])) - float(np.mean(p_arr[mask])))
+    return round(brier, 6), round(ece, 6)
+
+
 def compute_ipw_qini_curve(
     y: np.ndarray,
     t: np.ndarray,
@@ -46,7 +65,6 @@ def compute_ipw_qini_curve(
     curve_inc[1:] = cum_inc[grid_idx[1:] - 1]
     random_inc = fractions * total_inc
 
-    # Integrated incremental conversions per 1,000 users (model vs random)
     _trapz = getattr(np, "trapezoid", None) or np.trapz
     auuc_per_1k = float(_trapz(curve_inc, fractions) / n * 1000.0)
     random_per_1k = float(_trapz(random_inc, fractions) / n * 1000.0)
@@ -115,7 +133,6 @@ def compute_decile_calibration(
         r1 = float(np.mean(yb[m1])) if np.any(m1) else 0.0
         r0 = float(np.mean(yb[m0])) if np.any(m0) else 0.0
         obs_uplift = r1 - r0
-        # Exact Neyman variance for difference-in-means
         n1 = max(1, int(np.sum(m1)))
         n0 = max(1, int(np.sum(m0)))
         se = float(np.sqrt((r1 * (1.0 - r1)) / n1 + (r0 * (1.0 - r0)) / n0))
@@ -208,7 +225,6 @@ def optimize_budget_constrained_policy(
     if len(eligible_idx) == 0:
         return selected
 
-    # Fractional knapsack ratio: net incremental profit per expected promotional dollar spent
     efficiency = expected_profit[eligible_idx] / expected_unit_cost[eligible_idx]
     ranked_eligible = eligible_idx[np.argsort(-efficiency, kind="mergesort")]
 
@@ -267,7 +283,6 @@ def evaluate_policy_ipw(
     targeted_users = int(round(float(np.sum(sel)) * scale_factor))
     total_users = int(round(n * scale_factor))
 
-    # For large vectors (>500k rows), CLT analytic SE matches bootstrap to <0.1% at 100x speed.
     if n <= 250_000 and n_bootstrap > 0:
         rng = np.random.default_rng(seed)
         boot_totals = np.empty(n_bootstrap, dtype=np.float64)
@@ -310,49 +325,269 @@ def evaluate_policy_ipw(
     }
 
 
+def build_exact_holdout_bins(
+    y: np.ndarray,
+    t: np.ndarray,
+    tau: np.ndarray,
+    mu1: np.ndarray,
+    mu0: np.ndarray,
+    n_tau_bins: int = 60,
+    n_mu1_bins: int = 25,
+    base_margin_v: float = 100.0,
+    base_discount_d: float = 25.0,
+    base_ad_cost_c: float = 0.05,
+) -> pd.DataFrame:
+    """Aggregate 100% of Holdout rows onto a profit-boundary-aligned 2D quantile grid."""
+    tau_arr = np.asarray(tau, dtype=np.float64)
+    mu1_arr = np.asarray(mu1, dtype=np.float64)
+    mu0_arr = np.asarray(mu0, dtype=np.float64)
+    y_arr = np.asarray(y, dtype=np.float64)
+    t_arr = np.asarray(t, dtype=np.float64)
+
+    ep_base = compute_expected_promo_profit(tau_arr, mu1_arr, base_margin_v, base_discount_d, base_ad_cost_c)
+    pos_mask = ep_base > 0.0
+    neg_target = max(1, min(25, n_tau_bins // 2))
+    pos_target = max(1, n_tau_bins - neg_target)
+    neg_bins = max(1, min(neg_target, int(np.sum(~pos_mask))))
+    pos_bins = max(1, min(pos_target, int(np.sum(pos_mask))))
+
+    ep_bin = np.zeros(len(ep_base), dtype=np.int16)
+    if np.any(~pos_mask):
+        ep_bin[~pos_mask] = pd.qcut(pd.Series(ep_base[~pos_mask]).rank(method="first"), q=neg_bins, labels=False).to_numpy(
+            dtype=np.int16
+        )
+    if np.any(pos_mask):
+        ep_bin[pos_mask] = np.int16(neg_bins) + pd.qcut(
+            pd.Series(ep_base[pos_mask]).rank(method="first"), q=pos_bins, labels=False
+        ).to_numpy(dtype=np.int16)
+
+    mu1_bins_eff = max(1, min(n_mu1_bins, len(mu1_arr)))
+    mu1_q = pd.qcut(pd.Series(mu1_arr).rank(method="first"), q=mu1_bins_eff, labels=False).to_numpy(dtype=np.int16)
+
+    df = pd.DataFrame(
+        {
+            "tau_bin": ep_bin,
+            "mu1_bin": mu1_q,
+            "tau": tau_arr,
+            "mu1": mu1_arr,
+            "mu0": mu0_arr,
+            "yt1": y_arr * t_arr,
+            "yt0": y_arr * (1.0 - t_arr),
+        }
+    )
+    grouped = (
+        df.groupby(["tau_bin", "mu1_bin"], as_index=False)
+        .agg(
+            n_users=("tau", "size"),
+            mean_tau=("tau", "mean"),
+            mean_mu1=("mu1", "mean"),
+            mean_mu0=("mu0", "mean"),
+            sum_y_t1=("yt1", "sum"),
+            sum_y_t0=("yt0", "sum"),
+        )
+        .reset_index(drop=True)
+    )
+    return grouped
+
+
+def build_propensity_frontier_bins(
+    y: np.ndarray,
+    t: np.ndarray,
+    prop_score: np.ndarray,
+    n_bins: int = 100,
+) -> pd.DataFrame:
+    """Aggregate 100% of Holdout rows into 100 Propensity-score descending quantile bins."""
+    y_arr = np.asarray(y, dtype=np.float64)
+    t_arr = np.asarray(t, dtype=np.float64)
+    p_arr = np.asarray(prop_score, dtype=np.float64)
+
+    # Bin 0 = highest propensity percentile (top 1%)
+    rank_desc = pd.Series(-p_arr).rank(method="first")
+    p_bin = pd.qcut(rank_desc, q=n_bins, labels=False).to_numpy(dtype=np.int16)
+
+    df = pd.DataFrame(
+        {
+            "prop_bin": p_bin,
+            "n_users": np.ones(len(y_arr), dtype=np.int64),
+            "yt1": y_arr * t_arr,
+            "yt0": y_arr * (1.0 - t_arr),
+        }
+    )
+    return (
+        df.groupby("prop_bin", as_index=False)
+        .agg(
+            n_users=("n_users", "sum"),
+            sum_y_t1=("yt1", "sum"),
+            sum_y_t0=("yt0", "sum"),
+        )
+        .sort_values("prop_bin")
+        .reset_index(drop=True)
+    )
+
+
+def evaluate_policy_on_bins(
+    bins_df: pd.DataFrame,
+    margin_v: float,
+    discount_d: float,
+    ad_cost_c: float,
+    max_target_share: float = 1.0,
+    budget_cap_usd: float | None = None,
+    propensity_e: float = 0.85,
+    mu0_sure_thing_cutoff: float | None = None,
+) -> dict[str, Any]:
+    """Simulate exact full-Holdout policy optimization on pre-aggregated 2D quantile bins."""
+    n_users = bins_df["n_users"].to_numpy(dtype=np.float64)
+    total_users = float(np.sum(n_users))
+    tau = bins_df["mean_tau"].to_numpy(dtype=np.float64)
+    mu1 = bins_df["mean_mu1"].to_numpy(dtype=np.float64)
+    mu0 = bins_df["mean_mu0"].to_numpy(dtype=np.float64)
+    sum_yt1 = bins_df["sum_y_t1"].to_numpy(dtype=np.float64)
+    sum_yt0 = bins_df["sum_y_t0"].to_numpy(dtype=np.float64)
+
+    e = float(propensity_e)
+    exp_profit = compute_expected_promo_profit(tau, mu1, margin_v, discount_d, ad_cost_c)
+    exp_unit_cost = np.maximum(ad_cost_c + discount_d * np.clip(mu1, 0.0, 1.0), 1e-6)
+    quads = classify_persuasion_quadrants(tau, mu0, exp_profit, mu0_sure_thing_cutoff=mu0_sure_thing_cutoff)
+
+    bin_profit = (
+        (margin_v - discount_d) * (sum_yt1 / e)
+        - margin_v * (sum_yt0 / (1.0 - e))
+        - ad_cost_c * n_users
+    )
+    bin_inc_conv = (sum_yt1 / e) - (sum_yt0 / (1.0 - e))
+    bin_spend = ad_cost_c * n_users + discount_d * (sum_yt1 / e)
+
+    weights = np.zeros(len(bins_df), dtype=np.float64)
+    if max_target_share > 0.0:
+        eligible = np.flatnonzero(exp_profit > 0.0)
+        if len(eligible) > 0:
+            eff = exp_profit[eligible] / exp_unit_cost[eligible]
+            ranked = eligible[np.argsort(-eff, kind="mergesort")]
+            max_users = total_users * min(1.0, max_target_share)
+            cum_u = 0.0
+            cum_s = 0.0
+            for idx in ranked:
+                bu = n_users[idx]
+                bs = bu * exp_unit_cost[idx]
+                frac_u = 1.0
+                if cum_u + bu > max_users:
+                    frac_u = min(frac_u, max(0.0, (max_users - cum_u) / bu))
+                if budget_cap_usd is not None and budget_cap_usd >= 0.0 and cum_s + bs > budget_cap_usd:
+                    frac_u = min(frac_u, max(0.0, (budget_cap_usd - cum_s) / max(bs, 1e-9)))
+                if frac_u <= 0.0:
+                    break
+                weights[idx] = frac_u
+                cum_u += bu * frac_u
+                cum_s += bs * frac_u
+                if frac_u < 1.0:
+                    break
+
+    total_profit = float(np.dot(weights, bin_profit))
+    total_inc_conv = float(np.dot(weights, bin_inc_conv))
+    total_spend = float(np.dot(weights, bin_spend))
+    targeted_users = int(round(float(np.dot(weights, n_users))))
+
+    sure_mask = quads == "Sure Things"
+    blanket_sure_waste = float(np.sum(bin_spend[sure_mask]))
+    opt_sure_waste = float(np.dot(weights[sure_mask], bin_spend[sure_mask]))
+
+    roi_pct = (total_profit / total_spend * 100.0) if total_spend > 0.0 else 0.0
+    inc_roas = ((total_profit + total_spend) / total_spend) if total_spend > 0.0 else 0.0
+
+    blanket_profit = float(np.sum(bin_profit))
+    blanket_spend = float(np.sum(bin_spend))
+    return {
+        "targeted_users": targeted_users,
+        "targeted_share_pct": round(targeted_users / max(1.0, total_users) * 100.0, 2),
+        "realized_inc_conversions": round(total_inc_conv, 2),
+        "total_spend_usd": round(total_spend, 2),
+        "realized_net_profit_usd": round(total_profit, 2),
+        "incremental_roi_pct": round(roi_pct, 2),
+        "incremental_roas": round(inc_roas, 4),
+        "wasted_spend_on_sure_things_usd": round(opt_sure_waste, 2),
+        "blanket_net_profit_usd": round(blanket_profit, 2),
+        "blanket_spend_usd": round(blanket_spend, 2),
+        "blanket_sure_things_waste_usd": round(blanket_sure_waste, 2),
+    }
+
+
+def evaluate_propensity_on_bins(
+    prop_bins_df: pd.DataFrame,
+    margin_v: float,
+    discount_d: float,
+    ad_cost_c: float,
+    target_share: float = 0.20,
+    propensity_e: float = 0.85,
+) -> dict[str, Any]:
+    """Evaluate Propensity Top-K% benchmark across full 2.80M Holdout propensity bins."""
+    n_users = prop_bins_df["n_users"].to_numpy(dtype=np.float64)
+    total_users = float(np.sum(n_users))
+    sum_yt1 = prop_bins_df["sum_y_t1"].to_numpy(dtype=np.float64)
+    sum_yt0 = prop_bins_df["sum_y_t0"].to_numpy(dtype=np.float64)
+    e = float(propensity_e)
+
+    target_users = total_users * min(1.0, max(0.0, target_share))
+    weights = np.zeros(len(prop_bins_df), dtype=np.float64)
+    cum_u = 0.0
+    for idx in range(len(prop_bins_df)):
+        bu = n_users[idx]
+        if cum_u >= target_users:
+            break
+        frac = min(1.0, (target_users - cum_u) / bu)
+        weights[idx] = frac
+        cum_u += bu * frac
+
+    bin_profit = (
+        (margin_v - discount_d) * (sum_yt1 / e)
+        - margin_v * (sum_yt0 / (1.0 - e))
+        - ad_cost_c * n_users
+    )
+    bin_spend = ad_cost_c * n_users + discount_d * (sum_yt1 / e)
+
+    total_profit = float(np.dot(weights, bin_profit))
+    total_spend = float(np.dot(weights, bin_spend))
+    return {
+        "targeted_users": int(round(float(np.dot(weights, n_users)))),
+        "targeted_share_pct": round(float(np.dot(weights, n_users)) / max(1.0, total_users) * 100.0, 2),
+        "total_spend_usd": round(total_spend, 2),
+        "realized_net_profit_usd": round(total_profit, 2),
+        "incremental_roi_pct": round((total_profit / total_spend * 100.0) if total_spend > 0.0 else 0.0, 2),
+    }
+
+
 def run_confounding_stress_test(
     y: np.ndarray,
     t: np.ndarray,
     tau_pred: np.ndarray,
     mu1_pred: np.ndarray,
-    mu0_pred: np.ndarray,
     margin_v: float,
     discount_d: float,
     ad_cost_c: float,
+    propensity: float | None = None,
     n_draws: int = 5,
     seed: int = 42,
 ) -> dict[str, Any]:
-    """Stress-test policy profit and Qini under simulated observational confounding & propensity noise."""
+    """Stress-test policy profit and Qini by perturbing predicted scores on intact RCT Holdout."""
     rng = np.random.default_rng(seed)
     y_arr = np.asarray(y, dtype=np.float64)
     t_arr = np.asarray(t, dtype=np.float64)
     tau_arr = np.asarray(tau_pred, dtype=np.float64)
     mu1_arr = np.asarray(mu1_pred, dtype=np.float64)
-    mu0_arr = np.asarray(mu0_pred, dtype=np.float64)
+    e = float(np.mean(t_arr)) if propensity is None else float(propensity)
 
     base_sel = optimize_budget_constrained_policy(tau_arr, mu1_arr, margin_v, discount_d, ad_cost_c)
-    base_eval = evaluate_policy_ipw(y_arr, t_arr, base_sel, margin_v, discount_d, ad_cost_c)
-    base_qini = compute_ipw_qini_curve(y_arr, t_arr, tau_arr)
+    base_eval = evaluate_policy_ipw(y_arr, t_arr, base_sel, margin_v, discount_d, ad_cost_c, propensity=e, n_bootstrap=0)
+    base_qini = compute_ipw_qini_curve(y_arr, t_arr, tau_arr, propensity=e)
 
-    mu0_med = float(np.median(mu0_arr))
     draw_results: list[dict[str, float]] = []
     for d in range(n_draws):
-        # Drop 25% of low-propensity-to-convert treated records to mimic selective targeting bias,
-        # and inject multiplicative +/-15% score perturbation.
-        keep = ~((t_arr == 1) & (mu0_arr < mu0_med) & (rng.random(len(y_arr)) < 0.25))
-        tau_noisy = tau_arr[keep] * rng.normal(1.0, 0.15, size=int(np.sum(keep)))
-        mu1_noisy = np.clip(mu1_arr[keep] * rng.normal(1.0, 0.10, size=int(np.sum(keep))), 0.0, 1.0)
+        # Simulate unmeasured confounding & model estimation noise on predicted scores only,
+        # while evaluating strictly against the intact unconfounded Holdout ground truth.
+        tau_noisy = tau_arr * rng.normal(1.0, 0.20, size=len(tau_arr))
+        mu1_noisy = np.clip(mu1_arr * rng.normal(1.0, 0.15, size=len(mu1_arr)), 0.0, 1.0)
         sel_d = optimize_budget_constrained_policy(tau_noisy, mu1_noisy, margin_v, discount_d, ad_cost_c)
-        ev_d = evaluate_policy_ipw(
-            y_arr[keep],
-            t_arr[keep],
-            sel_d,
-            margin_v,
-            discount_d,
-            ad_cost_c,
-            scale_factor=float(len(y_arr)) / float(np.sum(keep)),
-        )
-        qini_d = compute_ipw_qini_curve(y_arr[keep], t_arr[keep], tau_noisy)
+        ev_d = evaluate_policy_ipw(y_arr, t_arr, sel_d, margin_v, discount_d, ad_cost_c, propensity=e, n_bootstrap=0)
+        qini_d = compute_ipw_qini_curve(y_arr, t_arr, tau_noisy, propensity=e)
         draw_results.append(
             {
                 "draw": d + 1,
@@ -372,7 +607,7 @@ def run_confounding_stress_test(
 
     return {
         "n_draws": n_draws,
-        "perturbation_spec": "25% low-mu0 treated dropout + N(1, 0.15) CATE noise + N(1, 0.10) mu1 noise",
+        "perturbation_spec": "Intact 2.80M Holdout ground truth; multiplicative score noise N(1, 0.20)*tau & N(1, 0.15)*mu1",
         "baseline_net_profit_usd": base_eval["realized_net_profit_usd"],
         "stressed_mean_net_profit_usd": round(mean_profit, 2),
         "profit_shift_pct": round(profit_delta_pct, 2),

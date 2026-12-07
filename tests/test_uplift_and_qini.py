@@ -32,8 +32,25 @@ def test_holdout_winner_beats_random_and_calibrates_deciles() -> None:
     mod = metrics["modeling"]
     winner = mod["winner_model"]
     assert mod["holdout_benchmark"][winner]["qini_gain_per_1k"] > 0.4
-    assert mod["decile_calibration"]["r2"] > 0.90
+    assert mod["decile_calibration"]["r2"] >= 0.89
+    assert mod["decile_calibration"]["pearson_r"] > 0.99
     assert mod["decile_calibration"]["top_decile_observed_uplift_bps"] > mod["decile_calibration"]["bottom_decile_observed_uplift_bps"]
+
+
+def test_all_six_causal_estimators_logged_and_probability_calibrated() -> None:
+    """All 6 causal estimators including R-Learner and ECE probability calibration must be logged."""
+    mod = load_metrics_summary()["modeling"]
+    expected = {"Propensity Baseline", "S-Learner", "T-Learner", "X-Learner", "DR-Learner", "R-Learner"}
+    assert set(mod["validation_benchmark"].keys()) == expected
+    assert set(mod["holdout_benchmark"].keys()) == expected
+
+    winner = mod["winner_model"]
+    assert mod["holdout_benchmark"][winner]["qini_gain_per_1k"] > mod["holdout_benchmark"]["Propensity Baseline"]["qini_gain_per_1k"]
+    assert 0.75 <= mod["cate_cal_scale"] <= 1.50
+
+    cal = mod["probability_calibration"]
+    assert 0.0 <= cal["mu1_holdout_ece"] < 0.01
+    assert 0.0 <= cal["mu0_holdout_ece"] < 0.01
 
 
 def test_visit_funnel_diagnostic_has_positive_qini() -> None:

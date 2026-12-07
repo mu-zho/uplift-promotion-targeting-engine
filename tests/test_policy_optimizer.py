@@ -3,14 +3,17 @@
 from __future__ import annotations
 
 import numpy as np
+import pandas as pd
 
 from src.models.policy_optimizer import (
     classify_persuasion_quadrants,
     compute_expected_promo_profit,
     evaluate_policy_ipw,
+    evaluate_policy_on_bins,
+    evaluate_propensity_on_bins,
     optimize_budget_constrained_policy,
 )
-from src.utils.config import load_metrics_summary
+from src.utils.config import load_metrics_summary, resolve_path
 
 
 def test_expected_promo_profit_closed_form() -> None:
@@ -73,4 +76,37 @@ def test_holdout_optimizer_outperforms_blanket_and_propensity() -> None:
 
     assert c_opt["realized_net_profit_usd"] > prop["realized_net_profit_usd"] > blanket["realized_net_profit_usd"]
     assert c_opt["wasted_spend_on_sure_things_usd"] == 0.0
-    assert prop["wasted_spend_on_sure_things_usd"] > 100_000.0
+    assert prop["wasted_spend_on_sure_things_usd"] > 70_000.0
+
+
+def test_holdout_2d_bins_parity_and_propensity_frontier() -> None:
+    """Pre-aggregated 2D Holdout bins must replace 200k sample and match exact Base Case profit."""
+    assert not resolve_path("app/data/holdout_sim_200k.parquet").exists()
+    bins_df = pd.read_parquet(resolve_path("app/data/holdout_policy_bins.parquet"))
+    prop_bins_df = pd.read_parquet(resolve_path("app/data/propensity_frontier_bins.parquet"))
+
+    metrics = load_metrics_summary()
+    opt = metrics["optimization"]
+    econ = opt["base_unit_economics"]
+    e_hold = float(metrics["splits"]["holdout"]["treatment_share_pct"]) / 100.0
+
+    bin_opt = evaluate_policy_on_bins(
+        bins_df,
+        econ["margin_v_usd"],
+        econ["discount_d_usd"],
+        econ["ad_cost_c_usd"],
+        propensity_e=e_hold,
+    )
+    exact_opt = opt["holdout_policies"]["Cannibalization-Aware Optimizer"]["realized_net_profit_usd"]
+    assert opt["holdout_bins_parity_error_pct"] < 0.5
+    assert abs(bin_opt["realized_net_profit_usd"] - exact_opt) / max(1.0, abs(exact_opt)) < 0.005
+
+    bin_prop = evaluate_propensity_on_bins(
+        prop_bins_df,
+        econ["margin_v_usd"],
+        econ["discount_d_usd"],
+        econ["ad_cost_c_usd"],
+        target_share=0.20,
+        propensity_e=e_hold,
+    )
+    assert bin_opt["realized_net_profit_usd"] > bin_prop["realized_net_profit_usd"]

@@ -15,35 +15,35 @@ Causal uplift modeling, interpretable policy tree distillation, and cannibalizat
 
 ## Business Impact & Executive Summary
 
-Standard response-propensity models target high-probability buyers even when they would convert organically without a voucher. Under Base Case unit economics (`V = $100` margin, `D = $25` voucher discount, `c_ad = $0.05` impression cost), Blanket Targeting (`100%` reach) loses **-$28,867** on the `2,796,419`-user unseen Holdout (`$124,455` wasted on Sure Things), and Propensity Top-20% spends **$113,649** subsidizing Sure Things for **$78,314** net profit (`33.8%` ROI). The Cannibalization-Aware Optimizer targets only the **5.82%** Persuadables (`162,742` users), delivering **$98,596** Holdout net profit (**87.2%** ROI, `+$20,282` lift over Propensity Top-20% on **51.2%** less spend, `+$127,463` over Blanket) with **$0** wasted Sure-Things subsidies:
+Standard response-propensity models target high-probability buyers even when they would convert organically without a voucher. Under Base Case unit economics (`V = $100` margin, `D = $25` voucher discount, `c_ad = $0.05` impression cost), Blanket Targeting (`100%` reach) loses **-$28,867** on the `2,796,419`-user unseen Holdout (`$87,985` wasted on Sure Things), and Propensity Top-20% spends **$78,301** subsidizing Sure Things for **$77,649** net profit (`33.5%` ROI). The Cannibalization-Aware Optimizer targets only the **9.42%** Persuadables (`263,508` users), delivering **$96,911** Holdout net profit (**64.0%** ROI, `+$19,262` lift over Propensity Top-20% on **34.7%** less spend, `+$125,777` over Blanket) with **$0** wasted Sure-Things subsidies:
 
 | Policy | Holdout Reach | Total Spend ($) | Sure-Things Waste ($) | Realized IPW Net Profit ($) | Incremental ROI | Lift vs Propensity Top-20% |
 |---|---:|---:|---:|---:|---:|---:|
-| **Blanket Targeting (100%)** | `100.00%` | `$354,867` | `$124,455` | `-$28,867` | `-8.1%` | `-$107,181` |
-| **Propensity Top-20%** | `20.00%` | `$231,894` | `$113,649` | `$78,314` | `33.8%` | Baseline |
-| **Naive Uplift-Only (Ignore D)** | `15.38%` | `$216,724` | `$102,954` | `$86,006` | `39.7%` | `+$7,692` |
-| **Distilled Policy Tree (Depth 4)** | `5.41%` | `$114,476` | `$34,068` | **`$102,406`** | **`89.5%`** | `+$24,091` |
-| **Cannibalization-Aware Optimizer** | **`5.82%`** | **`$113,072`** | **`$0`** | **`$98,596`** | **`87.2%`** | **`+$20,282` (`51.2%` less spend)** |
+| **Blanket Targeting (100%)** | `100.00%` | `$354,867` | `$87,985` | `-$28,867` | `-8.1%` | `-$106,515` |
+| **Propensity Top-20%** | `20.00%` | `$231,893` | `$78,301` | `$77,649` | `33.5%` | Baseline |
+| **Naive Uplift-Only (Ignore D)** | `17.20%` | `$222,447` | `$70,977` | `$82,317` | `37.0%` | `+$4,669` |
+| **Distilled Policy Tree (Depth 4)** | `5.60%` | `$158,561` | `$31,771` | **`$100,226`** | **`63.2%`** | `+$22,577` |
+| **Cannibalization-Aware Optimizer** | **`9.42%`** | **`$151,461`** | **`$0`** | **`$96,911`** | **`64.0%`** | **`+$19,262` (`34.7%` less spend)** |
 
-> **Why Qini parity hides cannibalization:** On Holdout IPW ranking alone, Validation winner `S-Learner` (`+0.528/1k` Qini, `+0.575/1k` on Val) and `Propensity Baseline` (`+0.528/1k`) achieve nearly identical conversion-lift curves. Incorporating `D * mu1(x)` into the objective separates true Persuadables (`5.82%` population, `+$98,596`) from high-baseline Sure Things (`19.18%`, `-$23,990` if targeted) and Lost Causes (`74.99%`, `-$99,580`), driving `R2 = 0.9946` decile calibration (`+80.99 bps` top decile vs `+0.68 bps` bottom decile).
+> **Why Qini parity hides cannibalization:** Across the 6 benchmarked estimators, Validation-calibrated `S-Learner` (`scale = 1.3052`, Holdout Qini `+0.5288/1k`, Val Profit `$48,216`) outperforms `Propensity Baseline` (`+0.5272/1k`), `X-Learner` (`+0.5041/1k`), Orthogonal `R-Learner` (`+0.4984/1k`), Cross-Fitted `DR-Learner` (`+0.4794/1k`), and `T-Learner` (`+0.3990/1k`). Under `0.29%` conversion sparsity, shared-tree Bernoulli log-loss avoids L2 pseudo-outcome variance (`mu1 ECE = 0.000254`, decile correlation `r = 0.9993`, `R2 = 0.8995`, `+79.69 bps` top decile vs `+0.47 bps` bottom decile). Adding `D * mu1(x)` isolates true Persuadables (`9.42%`, `+$96,911`) from Sure Things (`15.52%`, `-$23,560` if targeted) and Lost Causes (`75.01%`, `-$98,980`).
 
 <p>
-  <img src="reports/figures/qini_uplift_curves.png" width="49%" alt="Holdout IPW Qini Curves Across Five Causal Models" />
+  <img src="reports/figures/qini_uplift_curves.png" width="49%" alt="Holdout IPW Qini Curves Across Six Estimators" />
   <img src="reports/figures/profit_policy_comparison.png" width="49%" alt="Holdout Net Incremental Profit Comparison Across Targeting Policies" />
 </p>
 
 ### Unit Economics Sensitivity & Confounding Stress Analysis (Holdout `2,796,419` Users)
 
-Evaluated across four margin/discount regimes using Horvitz-Thompson IPW estimation (`e = 0.85`), plus a 5-draw Monte Carlo stress test on a `200,000`-user Holdout subset (`25%` low-`mu0` treated dropout + `N(1, 0.15)` CATE noise):
+Evaluated across four margin/discount regimes using Horvitz-Thompson IPW estimation (`e = 0.85`), plus a 5-draw Monte Carlo stress test on intact `2,796,419`-row Holdout ground truth with multiplicative score noise (`N(1, 0.20) * tau` and `N(1, 0.15) * mu1`):
 
 | Scenario | Margin / Voucher / Ad (`V / D / c_ad`) | Optimizer Reach | Optimizer Net Profit | Optimizer ROI | Propensity Top-20% Profit | Blanket Profit |
 |---|---|---:|---:|---:|---:|---:|
-| **Conservative** | `$80 / $25 / $0.07` | `2.34%` | `$40,485` | `57.1%` | `$5,086` | `-$149,995` |
-| **Base Case (Config Default)** | `$100 / $25 / $0.05` | **`5.82%`** | **`$98,596`** | **`87.2%`** | **`$78,314`** | **`-$28,867`** |
-| **Margin-Rich** | `$130 / $20 / $0.04` | `12.61%` | `$220,628` | `154.4%` | `$217,756` | `$139,907` |
-| **Pure AdTech (No Voucher)** | `$100 / $0 / $0.05` | `15.38%` | `$281,229` | `1308.0%` | `$282,243` | `$186,179` |
+| **Conservative** | `$80 / $25 / $0.07` | `4.51%` | `$50,371` | `45.4%` | `$4,555` | `-$149,995` |
+| **Base Case (Config Default)** | `$100 / $25 / $0.05` | **`9.42%`** | **`$96,911`** | **`64.0%`** | **`$77,649`** | **`-$28,867`** |
+| **Margin-Rich** | `$130 / $20 / $0.04` | `15.81%` | `$222,241` | `140.7%` | `$216,890` | `$139,907` |
+| **Pure AdTech (No Voucher)** | `$100 / $0 / $0.05` | `17.20%` | `$280,717` | `1167.3%` | `$281,577` | `$186,179` |
 
-- **Confounding & Noise Stress Test:** Under simulated observational dropout and CATE/baseline score noise across 5 draws, subset Optimizer profit moves from `$9,016` to `$10,845` mean (`+20.29%` shift, positive in `5/5` draws).
+- **Confounding & Noise Stress Test:** Under score estimation noise evaluated against intact `2.80M` unconfounded Holdout ground truth across 5 draws, Optimizer profit moves from `$96,911` to `$97,347` mean (`+0.45%` shift, positive in `5/5` draws).
 
 ---
 
@@ -53,14 +53,14 @@ Evaluated across four margin/discount regimes using Horvitz-Thompson IPW estimat
 flowchart LR
     A["Criteo Uplift v2.1 (13.98M rows)"] --> B["DuckDB Out-of-Core Parquet + Pandera Audit"]
     B --> C["Deterministic Stratified Splits (3M Train / 1M Val / 2.80M Holdout)"]
-    C --> D["LightGBM Causal Suite (Propensity, S, T, X, 2-Fold DR-Learner)"]
-    D --> E["Validation IPW Qini Selection + TreeSHAP CATE Drivers"]
-    E --> F["Cannibalization Optimizer + Depth-4 Distilled Policy Tree"]
+    C --> D["6-Model Causal Suite (Propensity, S, T, X, DR, R-Learner)"]
+    D --> E["Calibrated Val Profit Selection + Counterfactual TreeSHAP"]
+    E --> F["Cannibalization Optimizer + Policy Tree + 2D Holdout Bins"]
     B --> G["3-Layer Governance: SRM, SMD Balance, Evidently RTB Drift"]
     F --> H["FastAPI Service & 4-Tab Streamlit Simulator"]
 ```
 
-A centralized configuration ([`configs/config.yaml`](configs/config.yaml)) and single-source metrics store ([`reports/metrics_summary.json`](reports/metrics_summary.json)) drive DuckDB streaming ingestion, MLflow experiment tracking, FastAPI serving (`/score-user`, `/optimize-campaign`, Swagger `/docs`), and the 4-tab Streamlit simulator.
+A centralized configuration ([`configs/config.yaml`](configs/config.yaml)) and single-source metrics store ([`reports/metrics_summary.json`](reports/metrics_summary.json)) drive DuckDB streaming ingestion, MLflow experiment tracking, FastAPI serving (`/score-user`, `/optimize-campaign`, Swagger `/docs`), and the 4-tab Streamlit simulator backed by `579` profit-boundary-aligned 2D Holdout bins (`0.00%` Base Case simulation parity error).
 
 ---
 
@@ -68,8 +68,8 @@ A centralized configuration ([`configs/config.yaml`](configs/config.yaml)) and s
 
 - **Full 13.98M RCT Audit & Non-Compliance Discipline ([`src/data/validate.py`](src/data/validate.py)):** DuckDB streams the `311.42 MB` `.csv.gz` archive into a `127.81 MB` typed ZSTD Parquet without exceeding `4 GB` RAM. Full-population checks confirm `13,979,592` rows, `0` nulls, exact `85.00% / 15.00%` assignment (`SRM p = 0.9989`), `0` control-arm exposure violations, `3.60%` treated RTB compliance (`428,212` exposed), `+11.52 bps` Conversion ITT ATE (`+3.20 pp` Wald LATE), and `+1.03 pp` Visit ITT ATE (`+28.70 pp` Wald LATE).
 - **Strict ITT Anti-Leakage & Split Isolation ([`src/features/build_dataset.py`](src/features/build_dataset.py), [`tests/test_anti_leakage.py`](tests/test_anti_leakage.py)):** Model training uses strictly pre-treatment covariates `f0..f11`. Post-treatment `exposure`, `visit`, `conversion`, `treatment`, `row_id`, and `split_id` are structurally blocked via `assert_clean_feature_matrix`. Deterministic stratified sampling guarantees exact `85/15` ratios and zero `row_id` overlap across Train (`3,000,000`), Val (`1,000,000`), and full unseen Holdout (`2,796,419`).
-- **Meta-Learner Selection, TreeSHAP & Policy Tree Distillation ([`src/models/train_uplift.py`](src/models/train_uplift.py), [`src/models/policy_optimizer.py`](src/models/policy_optimizer.py)):** Benchmarks 5 regularized LightGBM estimators tracked in MLflow SQLite (`S-Learner` wins Val Qini at `+0.575/1k` vs `X-Learner` `+0.537/1k` and `DR-Learner` `+0.536/1k`). TreeSHAP identifies `f8` (`39.5%`), `f2` (`18.8%`), and `f9` (`12.7%`) as primary CATE drivers. Distilling Base Case profit into a depth-4 `DecisionTreeRegressor` yields 9 auditable business rules with `9/9` Holdout profit sign concordance (`$102,406` Holdout profit, `89.5%` ROI).
-- **3-Layer Governance & Evidently RTB Selection-Bias Proof ([`src/monitoring/governance_audit.py`](src/monitoring/governance_audit.py)):** All 12 covariates pass `|SMD| < 0.05` (`max = 0.0488`) with Logistic Propensity `AUC = 0.5081` (`P05-P95: 0.843-0.865`), confirming positivity. Evidently AI finds **0/12** drifted features between `Train` and `Holdout` (`0.00%`), whereas comparing `Exposed Treated (T=1, exposure=1)` against `Unexposed Treated (T=1, exposure=0)` triggers **12/12** drifted features (`100.00%`, `f3 Wasserstein = 2.47`), proving that filtering on ad exposure introduces severe RTB auction selection bias.
+- **Calibrated Meta-Learner Selection, Counterfactual TreeSHAP & Policy Tree Distillation ([`src/models/train_uplift.py`](src/models/train_uplift.py), [`src/models/policy_optimizer.py`](src/models/policy_optimizer.py)):** Benchmarks 6 LightGBM estimators (`Propensity Baseline`, `S`, `T`, `X`, `Cross-Fitted 2-Fold DR`, and `Orthogonal R-Learner`) using Validation ATE scale calibration (`scale = 1.3052`, gated by Validation profit lift) and Qini gating. True counterfactual CATE TreeSHAP (`SHAP(X, T=1) - SHAP(X, T=0)` across `20k` rows) identifies `f2` (`31.86%`), `f0` (`21.43%`), and `f8` (`17.29%`) as primary uplift drivers. Distilling Base Case profit into a depth-4 `DecisionTreeRegressor` yields 8 auditable CRM rules delivering `$100,226` Holdout profit (`63.2%` ROI).
+- **Balanced 3-Layer Governance & Evidently RTB Selection-Bias Proof ([`src/monitoring/governance_audit.py`](src/monitoring/governance_audit.py)):** All 12 covariates pass `|SMD| < 0.05` (`max = 0.0488`) with Logistic Propensity `AUC = 0.5081` (`P05-P95: 0.843-0.865`), confirming positivity. On equal `100,000` vs `100,000` sample strata, Evidently AI finds **0/12** drifted features between `Train` and `Holdout` (`0.00%`, max Wasserstein `0.0087`), whereas comparing `Exposed Treated (T=1, exposure=1)` against `Unexposed Treated (T=1, exposure=0)` triggers **12/12** drifted features (`100.00%`, `f3 Wasserstein = 2.48`), proving that conditioning on ad exposure introduces severe RTB auction selection bias.
 
 <p>
   <img src="reports/figures/shap_cate_drivers.png" width="49%" alt="Top TreeSHAP Drivers of Treatment Uplift" />
@@ -91,7 +91,7 @@ uplift-promotion-targeting-engine/
 ├── .streamlit/config.toml          # Dual GitHub Light / Dark theme config
 ├── app/
 │   ├── dashboard.py                # 4-tab Streamlit causal simulator & governance workbench
-│   └── data/                       # Compact tracked demo bundle (3.08 MB total, 0.61 MB model)
+│   └── data/                       # Compact tracked demo bundle (1.06 MB total, 0.96 MB model)
 ├── configs/
 │   └── config.yaml                 # Centralized URLs, splits, LightGBM & unit-economics params
 ├── docs/
@@ -104,11 +104,11 @@ uplift-promotion-targeting-engine/
 │   ├── api/main.py                 # FastAPI service (/health, /model-info, /score-user, /optimize-campaign)
 │   ├── data/{ingest.py,validate.py} # Criteo v2.1 download, DuckDB Parquet & Pandera/RCT audit
 │   ├── features/build_dataset.py   # Stratified 3M/1M/2.80M splits & pre-treatment feature contract
-│   ├── models/{train_uplift.py,policy_optimizer.py} # Causal meta-learners, Policy Tree, IPW & Knapsack OR
-│   ├── monitoring/governance_audit.py # Positivity check & Evidently Split vs RTB Selection-Bias drift
+│   ├── models/{train_uplift.py,policy_optimizer.py} # 6-learner suite, Policy Tree, 2D Holdout bins & Knapsack OR
+│   ├── monitoring/governance_audit.py # Positivity check & balanced Evidently Split vs RTB drift
 │   ├── reporting/build_figures.py  # Static PNG figure builder from metrics_summary.json
 │   └── utils/config.py             # Config & atomic JSON state helpers
-├── tests/                          # 28 automated tests (RCT/SMD, anti-leakage, Qini, OR, API, AppTest)
+├── tests/                          # 32 automated tests (RCT/SMD, anti-leakage, Qini, 2D bins, API, AppTest)
 ├── Dockerfile
 ├── docker-compose.yml              # API (:8000) + Dashboard (:8501)
 ├── Makefile

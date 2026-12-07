@@ -61,3 +61,15 @@ def test_optimize_campaign_endpoint_respects_budget_and_economics() -> None:
     data = resp.json()
     assert data["optimizer"]["targeted_share_pct"] <= 20.0
     assert data["optimizer"]["realized_net_profit_usd"] > data["blanket_benchmark"]["realized_net_profit_usd"]
+
+
+def test_optimize_campaign_base_case_beats_propensity() -> None:
+    """POST /optimize-campaign on Base Case must deliver positive net profit lift over Propensity."""
+    resp = client.post(
+        "/optimize-campaign",
+        json={"margin_v": 100.0, "discount_d": 25.0, "ad_cost_c": 0.05},
+    )
+    assert resp.status_code == 200
+    data = resp.json()
+    assert data["profit_lift_vs_propensity_usd"] > 0.0
+    assert data["optimizer"]["wasted_spend_on_sure_things_usd"] == 0.0

@@ -110,20 +110,24 @@ def run_governance_audit(cfg: dict[str, Any] | None = None) -> dict[str, Any]:
         ref_split_df = tr_prop_df[FEATURE_COLS].iloc[:sample_n].copy()
         cur_split_df = ho_prop_df[FEATURE_COLS].iloc[:sample_n].copy()
 
-        # 3. RTB Selection-Bias sample: Exposed Treated (T=1, exp=1) vs Unexposed Treated (T=1, exp=0)
+        # 3. RTB Selection-Bias sample: filter FIRST in subquery, then sample exact 100k per arm
         exp_df = con.execute(
             f"""
-            SELECT {feat_sql}
-            FROM read_parquet('{full_pq.as_posix()}')
-            WHERE treatment = 1 AND exposure = 1
+            SELECT * FROM (
+                SELECT {feat_sql}
+                FROM read_parquet('{full_pq.as_posix()}')
+                WHERE treatment = 1 AND exposure = 1
+            )
             USING SAMPLE {sample_n} ROWS (reservoir, 17)
             """
         ).df()
         unexp_df = con.execute(
             f"""
-            SELECT {feat_sql}
-            FROM read_parquet('{full_pq.as_posix()}')
-            WHERE treatment = 1 AND exposure = 0
+            SELECT * FROM (
+                SELECT {feat_sql}
+                FROM read_parquet('{full_pq.as_posix()}')
+                WHERE treatment = 1 AND exposure = 0
+            )
             USING SAMPLE {sample_n} ROWS (reservoir, 19)
             """
         ).df()

@@ -77,3 +77,11 @@ def test_evidently_split_stability_vs_rtb_selection_bias() -> None:
     assert gov["rct_integrity"]["propensity_auc_rct"] < 0.55
     assert gov["evidently_split_stability"]["drifted_columns_count"] == 0
     assert gov["evidently_rtb_selection_bias"]["drifted_columns_count"] >= 10
+
+
+def test_evidently_balanced_100k_sample_sizes() -> None:
+    """Both Split Stability and RTB Selection Bias audits must compare equal 100k vs 100k samples."""
+    gov = load_metrics_summary()["governance"]
+    for key in ("evidently_split_stability", "evidently_rtb_selection_bias"):
+        assert gov[key]["reference_rows"] == 100_000
+        assert gov[key]["current_rows"] == 100_000

@@ -18,8 +18,8 @@ if str(ROOT_DIR) not in sys.path:
 from src.models.policy_optimizer import (  # noqa: E402
     classify_persuasion_quadrants,
     compute_expected_promo_profit,
-    evaluate_policy_ipw,
-    optimize_budget_constrained_policy,
+    evaluate_policy_on_bins,
+    evaluate_propensity_on_bins,
 )
 from src.utils.config import load_json_file  # noqa: E402
 
@@ -49,7 +49,8 @@ def load_dashboard_data() -> dict[str, Any]:
         "prop_overlap": pd.read_parquet(APP_DATA_DIR / "propensity_overlap.parquet"),
         "drift": pd.read_parquet(APP_DATA_DIR / "drift_comparison.parquet"),
         "profiles": pd.read_parquet(APP_DATA_DIR / "user_profiles_sample.parquet"),
-        "holdout_sim": pd.read_parquet(APP_DATA_DIR / "holdout_sim_200k.parquet"),
+        "holdout_bins": pd.read_parquet(APP_DATA_DIR / "holdout_policy_bins.parquet"),
+        "prop_bins": pd.read_parquet(APP_DATA_DIR / "propensity_frontier_bins.parquet"),
     }
 
 
@@ -60,22 +61,27 @@ def load_inference_bundle() -> dict[str, Any]:
 
 
 def _predict_single_user(bundle: dict[str, Any], x: np.ndarray) -> tuple[float, float, float]:
-    """Return (mu0, mu1, tau_win) for a 1x12 float32 feature array."""
-    mu1 = float(bundle["mu1_model"].predict_proba(x)[0, 1])
-    mu0 = float(bundle["mu0_model"].predict_proba(x)[0, 1])
+    """Return calibrated (mu0, mu1, tau_win) for a 1x12 float32 feature array."""
     code = bundle["winner_code"]
     models = bundle["winner_models"]
-    if code == "dr_learner":
-        tau = float(models["tau_dr"].predict(x)[0])
-    elif code == "x_learner":
-        e = float(bundle["propensity_e_train"])
-        tau = e * float(models["tau0"].predict(x)[0]) + (1.0 - e) * float(models["tau1"].predict(x)[0])
-    elif code == "t_learner":
-        tau = mu1 - mu0
-    else:
+    cate_scale = float(bundle.get("cate_cal_scale", 1.0))
+    if code == "s_learner":
         xs1 = np.column_stack([x, np.ones(1, dtype=np.float32)])
         xs0 = np.column_stack([x, np.zeros(1, dtype=np.float32)])
-        tau = float(models["s_model"].predict_proba(xs1)[0, 1] - models["s_model"].predict_proba(xs0)[0, 1])
+        mu0 = float(models["s_model"].predict_proba(xs0)[0, 1])
+        tau = (float(models["s_model"].predict_proba(xs1)[0, 1]) - mu0) * cate_scale
+    else:
+        mu0 = float(bundle["mu0_model"].predict_proba(x)[0, 1])
+        if code == "r_learner":
+            tau = float(models["tau_r"].predict(x)[0]) * cate_scale
+        elif code == "dr_learner":
+            tau = float(models["tau_dr"].predict(x)[0]) * cate_scale
+        elif code == "x_learner":
+            e = float(bundle["propensity_e_train"])
+            tau = (e * float(models["tau0"].predict(x)[0]) + (1.0 - e) * float(models["tau1"].predict(x)[0])) * cate_scale
+        else:
+            tau = float(models["mu1"].predict_proba(x)[0, 1] - models["mu0"].predict_proba(x)[0, 1]) * cate_scale
+    mu1 = float(np.clip(mu0 + tau, 0.0, 1.0))
     return mu0, mu1, tau
 
 
@@ -166,7 +172,7 @@ def _render_executive_tab(data: dict[str, Any]) -> None:
             wide_q = wide_q.sort_values("audience_pct").reset_index(drop=True)
             wide_q["audience_label"] = wide_q["audience_pct"].map(lambda v: f"{v:.0f}%")
 
-            series_order = ["S-Learner", "X-Learner", "DR-Learner", "T-Learner", "Propensity Baseline", "Random"]
+            series_order = ["R-Learner", "S-Learner", "X-Learner", "DR-Learner", "T-Learner", "Propensity Baseline", "Random"]
             series_cfg = []
             for s_name in series_order:
                 if s_name not in wide_q.columns:
@@ -193,7 +199,7 @@ def _render_executive_tab(data: dict[str, Any]) -> None:
                 },
                 height=340,
                 width="stretch",
-                alt="Holdout IPW Qini curves comparing five causal estimators and Propensity Baseline against random targeting across 2.80M users.",
+                alt="Holdout IPW Qini curves comparing six causal estimators and Propensity Baseline against random targeting across 2.80M users.",
             )
 
     with col_right:
@@ -303,6 +309,12 @@ def _render_diagnostics_tab(data: dict[str, Any]) -> None:
                     width="stretch",
                     alt="Decile calibration chart comparing predicted CATE in basis points against observed Holdout treatment uplift.",
                 )
+                prob_cal = mod.get("probability_calibration", {})
+                if prob_cal:
+                    st.caption(
+                        f"Holdout outcome calibration: mu1 ECE={prob_cal['mu1_holdout_ece']:.5f} (Brier={prob_cal['mu1_holdout_brier']:.5f}) | "
+                        f"mu0 ECE={prob_cal['mu0_holdout_ece']:.5f}"
+                    )
             else:
                 vf = mod["visit_funnel_diagnostic"]
                 st.subheader(f"Visit funnel uplift across CATE deciles (Qini = {vf['visit_t_learner_qini_gain_per_1k']:.3f}/1k)")
@@ -395,11 +407,12 @@ def _render_diagnostics_tab(data: dict[str, Any]) -> None:
 
 @st.fragment
 def _render_simulator_tab(data: dict[str, Any]) -> None:
-    metrics = data["metrics"]
-    sim_df = data["holdout_sim"]
+    bins_df = data["holdout_bins"]
+    prop_bins_df = data["prop_bins"]
     profiles_df = data["profiles"]
     bundle = load_inference_bundle()
-    scale_factor = float(metrics["optimization"]["holdout_sim_scale_factor"])
+    prop_e = float(bundle.get("propensity_e_holdout", 0.85))
+    mu0_cutoff = float(bundle["mu0_p75_cutoff"])
 
     presets = {
         "Base Case": {"v": 100.0, "d": 25.0, "c": 0.05},
@@ -412,12 +425,16 @@ def _render_simulator_tab(data: dict[str, Any]) -> None:
         st.session_state.sim_v = 100.0
         st.session_state.sim_d = 25.0
         st.session_state.sim_c = 0.05
+        st.session_state.sim_reach = 100
+        st.session_state.sim_budget = 0
 
     def _apply_preset(preset_name: str) -> None:
         p = presets[preset_name]
         st.session_state.sim_v = p["v"]
         st.session_state.sim_d = p["d"]
         st.session_state.sim_c = p["c"]
+        st.session_state.sim_reach = 100
+        st.session_state.sim_budget = 0
 
     with st.container(border=True):
         st.subheader("Interactive promotion & budget optimizer (2.80M Holdout simulation)")
@@ -435,46 +452,37 @@ def _render_simulator_tab(data: dict[str, Any]) -> None:
         margin_v = s1.slider("Order Margin V ($)", min_value=30.0, max_value=200.0, step=5.0, key="sim_v")
         discount_d = s2.slider("Voucher Discount D ($)", min_value=0.0, max_value=60.0, step=1.0, key="sim_d")
         ad_cost_c = s3.slider("Ad Cost c_ad ($)", min_value=0.01, max_value=0.25, step=0.01, key="sim_c")
-        max_share_pct = s4.slider("Max Reach Cap (%)", min_value=2, max_value=100, value=100, step=2, key="sim_reach")
-        budget_cap_k = s5.slider("Budget Cap ($k, 0 = Off)", min_value=0, max_value=400, value=0, step=10, key="sim_budget")
+        max_share_pct = s4.slider("Max Reach Cap (%)", min_value=2, max_value=100, step=2, key="sim_reach")
+        budget_cap_k = s5.slider("Budget Cap ($k, 0 = Off)", min_value=0, max_value=400, step=10, key="sim_budget")
 
-    y = sim_df["conversion"].to_numpy(dtype=np.float64)
-    t = sim_df["treatment"].to_numpy(dtype=np.float64)
-    mu0 = sim_df["mu0"].to_numpy(dtype=np.float64)
-    mu1 = sim_df["mu1"].to_numpy(dtype=np.float64)
-    tau = sim_df["tau_win"].to_numpy(dtype=np.float64)
-    prop = sim_df["tau_prop"].to_numpy(dtype=np.float64)
-
-    exp_profit = compute_expected_promo_profit(tau, mu1, margin_v, discount_d, ad_cost_c)
-    quads = classify_persuasion_quadrants(tau, mu0, exp_profit, mu0_sure_thing_cutoff=float(bundle["mu0_p75_cutoff"]))
-    scaled_budget = (float(budget_cap_k) * 1000.0 / scale_factor) if budget_cap_k > 0 else None
-
-    opt_mask = optimize_budget_constrained_policy(
-        tau,
-        mu1,
+    budget_usd = (float(budget_cap_k) * 1000.0) if budget_cap_k > 0 else None
+    opt_eval = evaluate_policy_on_bins(
+        bins_df,
         margin_v,
         discount_d,
         ad_cost_c,
         max_target_share=float(max_share_pct) / 100.0,
-        budget_cap_usd=scaled_budget,
+        budget_cap_usd=budget_usd,
+        propensity_e=prop_e,
+        mu0_sure_thing_cutoff=mu0_cutoff,
     )
-    opt_eval = evaluate_policy_ipw(
-        y, t, opt_mask, margin_v, discount_d, ad_cost_c, quadrants=quads, scale_factor=scale_factor, n_bootstrap=0
+    prop_share = 0.20 if max_share_pct == 100 else float(max_share_pct) / 100.0
+    prop_eval = evaluate_propensity_on_bins(
+        prop_bins_df,
+        margin_v,
+        discount_d,
+        ad_cost_c,
+        target_share=prop_share,
+        propensity_e=prop_e,
     )
-
-    prop_q = float(np.quantile(prop, max(0.0, 1.0 - float(max_share_pct) / 100.0))) if max_share_pct < 100 else float(np.quantile(prop, 0.80))
-    prop_eval = evaluate_policy_ipw(
-        y, t, prop >= prop_q, margin_v, discount_d, ad_cost_c, quadrants=quads, scale_factor=scale_factor, n_bootstrap=0
-    )
-    blanket_eval = evaluate_policy_ipw(
-        y, t, np.ones(len(y), dtype=bool), margin_v, discount_d, ad_cost_c, quadrants=quads, scale_factor=scale_factor, n_bootstrap=0
-    )
+    diff_prop = opt_eval["realized_net_profit_usd"] - prop_eval["realized_net_profit_usd"]
+    diff_sign = "+" if diff_prop >= 0 else "-"
 
     with st.container(horizontal=True):
         st.metric(
             "Simulated Optimizer profit",
             f"${opt_eval['realized_net_profit_usd']:,.0f}",
-            delta=f"{opt_eval['realized_net_profit_usd'] - prop_eval['realized_net_profit_usd']:+,.0f} vs Propensity",
+            delta=f"{diff_sign}${abs(diff_prop):,.0f} vs Propensity ({prop_share * 100:.0f}%)",
             border=True,
             height="stretch",
         )
@@ -498,8 +506,8 @@ def _render_simulator_tab(data: dict[str, Any]) -> None:
         )
         st.metric(
             "Blanket 100% profit",
-            f"${blanket_eval['realized_net_profit_usd']:,.0f}",
-            delta=f"Sure-Things waste: ${blanket_eval['wasted_spend_on_sure_things_usd']:,.0f}",
+            f"${opt_eval['blanket_net_profit_usd']:,.0f}",
+            delta=f"Sure-Things waste: ${opt_eval['blanket_sure_things_waste_usd']:,.0f}",
             delta_color="off",
             delta_arrow="off",
             border=True,
@@ -509,15 +517,22 @@ def _render_simulator_tab(data: dict[str, Any]) -> None:
     # Profit frontier across reach percentages
     frontier_rows = []
     for pct in [2, 5, 10, 15, 20, 30, 40, 60, 80, 100]:
-        f_opt_mask = optimize_budget_constrained_policy(
-            tau, mu1, margin_v, discount_d, ad_cost_c, max_target_share=pct / 100.0
+        f_opt = evaluate_policy_on_bins(
+            bins_df,
+            margin_v,
+            discount_d,
+            ad_cost_c,
+            max_target_share=pct / 100.0,
+            propensity_e=prop_e,
+            mu0_sure_thing_cutoff=mu0_cutoff,
         )
-        f_opt = evaluate_policy_ipw(
-            y, t, f_opt_mask, margin_v, discount_d, ad_cost_c, scale_factor=scale_factor, n_bootstrap=0
-        )
-        f_prop_mask = prop >= float(np.quantile(prop, max(0.0, 1.0 - pct / 100.0)))
-        f_prop = evaluate_policy_ipw(
-            y, t, f_prop_mask, margin_v, discount_d, ad_cost_c, scale_factor=scale_factor, n_bootstrap=0
+        f_prop = evaluate_propensity_on_bins(
+            prop_bins_df,
+            margin_v,
+            discount_d,
+            ad_cost_c,
+            target_share=pct / 100.0,
+            propensity_e=prop_e,
         )
         frontier_rows.append(
             {
@@ -730,8 +745,9 @@ def _render_governance_tab(data: dict[str, Any]) -> None:
                 f"- **Conversion ITT -> Wald LATE:** `+{eff['conv_itt_ate_bps']:.2f} bps` (`+{eff['conv_relative_lift_pct']:.2f}%` rel) -> "
                 f"`+{eff['conv_wald_late_pct']:.2f} pp` among exposed compliers\n"
                 f"- **Visit ITT -> Wald LATE:** `+{eff['visit_itt_ate_pct']:.2f} pp` -> `+{eff['visit_wald_late_pct']:.2f} pp`\n"
-                f"- **Confounding & Noise Stress ({stress['n_draws']} draws, 200k subset):** "
-                f"`${stress['baseline_net_profit_usd']:,.2f}` -> `${stress['stressed_mean_net_profit_usd']:,.2f}` (`{stress['profit_shift_pct']:+.2f}%`)"
+                f"- **Confounding & Noise Stress ({stress['n_draws']} draws, 2.80M Holdout):** "
+                f"`${stress['baseline_net_profit_usd']:,.2f}` -> `${stress['stressed_mean_net_profit_usd']:,.2f}` (`{stress['profit_shift_pct']:+.2f}%`)\n"
+                f"- **Evidently Audit Sample:** `100,000` vs `100,000` equal strata for both Train-vs-Holdout (`0/12` drift) and RTB Exposure (`12/12` drift)"
             )
 
 

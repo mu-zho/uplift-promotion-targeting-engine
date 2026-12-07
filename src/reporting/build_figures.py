@@ -56,6 +56,7 @@ def build_all_figures() -> list[str]:
     winner = metrics["modeling"]["winner_model"]
 
     palette = {
+        "R-Learner": "#0550AE",
         "DR-Learner": ACCENT_BLUE,
         "X-Learner": ACCENT_GREEN,
         "T-Learner": ACCENT_PURPLE,
@@ -72,7 +73,7 @@ def build_all_figures() -> list[str]:
         linewidth=1.5,
         label="Random Targeting (0.000/1k gain)",
     )
-    for m_name in ["DR-Learner", "X-Learner", "T-Learner", "S-Learner", "Propensity Baseline"]:
+    for m_name in ["R-Learner", "DR-Learner", "X-Learner", "T-Learner", "S-Learner", "Propensity Baseline"]:
         sub = conv_q[conv_q["model"] == m_name]
         if sub.empty:
             continue

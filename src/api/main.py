@@ -15,8 +15,8 @@ from src.features.build_dataset import FEATURE_COLS
 from src.models.policy_optimizer import (
     classify_persuasion_quadrants,
     compute_expected_promo_profit,
-    evaluate_policy_ipw,
-    optimize_budget_constrained_policy,
+    evaluate_policy_on_bins,
+    evaluate_propensity_on_bins,
 )
 from src.utils.config import load_config, load_metrics_summary, resolve_path
 
@@ -34,29 +34,42 @@ def _load_bundle() -> dict[str, Any]:
 
 
 @lru_cache(maxsize=1)
-def _load_holdout_sim() -> pd.DataFrame:
+def _load_bins() -> pd.DataFrame:
     cfg = load_config()
-    return pd.read_parquet(resolve_path(cfg["paths"]["app_data_dir"]) / "holdout_sim_200k.parquet")
+    return pd.read_parquet(resolve_path(cfg["paths"]["app_data_dir"]) / "holdout_policy_bins.parquet")
 
 
-def _predict_winner_cate(bundle: dict[str, Any], x: np.ndarray) -> np.ndarray:
+@lru_cache(maxsize=1)
+def _load_prop_bins() -> pd.DataFrame:
+    cfg = load_config()
+    return pd.read_parquet(resolve_path(cfg["paths"]["app_data_dir"]) / "propensity_frontier_bins.parquet")
+
+
+def _predict_winner_arms(bundle: dict[str, Any], x: np.ndarray) -> tuple[float, float, float]:
     code = bundle["winner_code"]
     models = bundle["winner_models"]
-    if code == "dr_learner":
-        return np.asarray(models["tau_dr"].predict(x), dtype=np.float64)
-    if code == "x_learner":
-        e = float(bundle["propensity_e_train"])
-        t0 = np.asarray(models["tau0"].predict(x), dtype=np.float64)
-        t1 = np.asarray(models["tau1"].predict(x), dtype=np.float64)
-        return e * t0 + (1.0 - e) * t1
-    if code == "t_learner":
-        return np.asarray(models["mu1"].predict_proba(x)[:, 1] - models["mu0"].predict_proba(x)[:, 1], dtype=np.float64)
-    xs1 = np.column_stack([x, np.ones(len(x), dtype=np.float32)])
-    xs0 = np.column_stack([x, np.zeros(len(x), dtype=np.float32)])
-    return np.asarray(
-        models["s_model"].predict_proba(xs1)[:, 1] - models["s_model"].predict_proba(xs0)[:, 1],
-        dtype=np.float64,
-    )
+    cate_scale = float(bundle.get("cate_cal_scale", 1.0))
+    if code == "s_learner":
+        xs1 = np.column_stack([x, np.ones(len(x), dtype=np.float32)])
+        xs0 = np.column_stack([x, np.zeros(len(x), dtype=np.float32)])
+        mu0 = float(models["s_model"].predict_proba(xs0)[0, 1])
+        mu1_raw = float(models["s_model"].predict_proba(xs1)[0, 1])
+        tau = (mu1_raw - mu0) * cate_scale
+    else:
+        mu0 = float(bundle["mu0_model"].predict_proba(x)[0, 1])
+        if code == "r_learner":
+            tau = float(models["tau_r"].predict(x)[0]) * cate_scale
+        elif code == "dr_learner":
+            tau = float(models["tau_dr"].predict(x)[0]) * cate_scale
+        elif code == "x_learner":
+            e = float(bundle["propensity_e_train"])
+            t0 = float(models["tau0"].predict(x)[0])
+            t1 = float(models["tau1"].predict(x)[0])
+            tau = (e * t0 + (1.0 - e) * t1) * cate_scale
+        else:
+            tau = float(models["mu1"].predict_proba(x)[0, 1] - models["mu0"].predict_proba(x)[0, 1]) * cate_scale
+    mu1 = float(np.clip(mu0 + tau, 0.0, 1.0))
+    return mu0, mu1, tau
 
 
 class UserScoreRequest(BaseModel):
@@ -118,9 +131,7 @@ def score_user(req: UserScoreRequest) -> dict[str, Any]:
     bundle = _load_bundle()
     x = np.array([[getattr(req, col) for col in FEATURE_COLS]], dtype=np.float32)
 
-    mu1 = float(bundle["mu1_model"].predict_proba(x)[0, 1])
-    mu0 = float(bundle["mu0_model"].predict_proba(x)[0, 1])
-    tau = float(_predict_winner_cate(bundle, x)[0])
+    mu0, mu1, tau = _predict_winner_arms(bundle, x)
     exp_profit = float(compute_expected_promo_profit(tau, mu1, req.margin_v, req.discount_d, req.ad_cost_c))
 
     quadrant = str(
@@ -162,68 +173,37 @@ def score_user(req: UserScoreRequest) -> dict[str, Any]:
 
 @app.post("/optimize-campaign")
 def optimize_campaign(req: CampaignOptimizeRequest) -> dict[str, Any]:
-    """Run IPW campaign profit simulation across Holdout under given unit economics & budget."""
-    metrics = load_metrics_summary()
-    sim_df = _load_holdout_sim()
-    scale_factor = float(metrics.get("optimization", {}).get("holdout_sim_scale_factor", 1.0))
-
-    y = sim_df["conversion"].to_numpy(dtype=np.float64)
-    t = sim_df["treatment"].to_numpy(dtype=np.float64)
-    mu0 = sim_df["mu0"].to_numpy(dtype=np.float64)
-    mu1 = sim_df["mu1"].to_numpy(dtype=np.float64)
-    tau = sim_df["tau_win"].to_numpy(dtype=np.float64)
-    prop_score = sim_df["tau_prop"].to_numpy(dtype=np.float64)
-
+    """Run exact full-2.80M Holdout IPW campaign simulation on pre-aggregated 2D causal bins."""
+    bins_df = _load_bins()
+    prop_bins_df = _load_prop_bins()
     bundle = _load_bundle()
-    exp_profit = compute_expected_promo_profit(tau, mu1, req.margin_v, req.discount_d, req.ad_cost_c)
-    quads = classify_persuasion_quadrants(tau, mu0, exp_profit, mu0_sure_thing_cutoff=float(bundle["mu0_p75_cutoff"]))
+    prop_e = float(bundle.get("propensity_e_holdout", 0.85))
+    mu0_cutoff = float(bundle["mu0_p75_cutoff"])
 
-    scaled_budget = (req.budget_cap_usd / scale_factor) if req.budget_cap_usd is not None else None
-    opt_mask = optimize_budget_constrained_policy(
-        tau,
-        mu1,
+    opt_eval = evaluate_policy_on_bins(
+        bins_df,
         req.margin_v,
         req.discount_d,
         req.ad_cost_c,
         max_target_share=req.max_target_share,
-        budget_cap_usd=scaled_budget,
+        budget_cap_usd=req.budget_cap_usd,
+        propensity_e=prop_e,
+        mu0_sure_thing_cutoff=mu0_cutoff,
     )
-    opt_eval = evaluate_policy_ipw(
-        y,
-        t,
-        opt_mask,
+    prop_share = 0.20 if req.max_target_share >= 0.20 else req.max_target_share
+    prop_eval = evaluate_propensity_on_bins(
+        prop_bins_df,
         req.margin_v,
         req.discount_d,
         req.ad_cost_c,
-        quadrants=quads,
-        scale_factor=scale_factor,
-        n_bootstrap=0,
+        target_share=prop_share,
+        propensity_e=prop_e,
     )
-
-    prop_cutoff = float(np.quantile(prop_score, max(0.0, 1.0 - req.max_target_share))) if req.max_target_share < 1.0 else float(np.quantile(prop_score, 0.80))
-    prop_mask = prop_score >= prop_cutoff
-    prop_eval = evaluate_policy_ipw(
-        y,
-        t,
-        prop_mask,
-        req.margin_v,
-        req.discount_d,
-        req.ad_cost_c,
-        quadrants=quads,
-        scale_factor=scale_factor,
-        n_bootstrap=0,
-    )
-    blanket_eval = evaluate_policy_ipw(
-        y,
-        t,
-        np.ones(len(y), dtype=bool),
-        req.margin_v,
-        req.discount_d,
-        req.ad_cost_c,
-        quadrants=quads,
-        scale_factor=scale_factor,
-        n_bootstrap=0,
-    )
+    blanket_eval = {
+        "realized_net_profit_usd": opt_eval["blanket_net_profit_usd"],
+        "total_spend_usd": opt_eval["blanket_spend_usd"],
+        "wasted_spend_on_sure_things_usd": opt_eval["blanket_sure_things_waste_usd"],
+    }
 
     return {
         "unit_economics": req.model_dump(),
